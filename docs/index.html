@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Superbuscador</title>
+<meta name="theme-color" content="#229ED9">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --azul: #229ED9; --fondo: #f3f5f8; --tarjeta: #fff; --texto: #17212b;
+    --suave: #6b7785; --borde: #e2e6eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #0e1621; --tarjeta: #17212b; --texto: #e9eef3; --suave: #8b98a5; --borde: #24313f; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--fondo); color: var(--texto); padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--azul); color: #fff;
+           padding: calc(12px + env(safe-area-inset-top)) 14px 12px; box-shadow: 0 2px 8px #0002; }
+  h1 { margin: 0 0 10px; font-size: 19px; font-weight: 650; }
+  .caja { display: flex; align-items: center; background: #fff; border-radius: 12px; padding: 0 12px; }
+  .caja input { flex: 1; border: 0; outline: 0; font-size: 17px; padding: 12px 8px; background: none; color: #17212b; }
+  .caja button { border: 0; background: none; font-size: 18px; color: #6b7785; padding: 6px; }
+  .filtros { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .chip { flex: none; border: 1px solid #ffffff80; background: none; color: #fff; border-radius: 20px;
+          padding: 6px 13px; font-size: 14px; }
+  .chip.activo { background: #fff; color: var(--azul); border-color: #fff; font-weight: 600; }
+  main { padding: 12px; max-width: 720px; margin: 0 auto; }
+  .info { color: var(--suave); font-size: 13px; margin: 2px 4px 10px; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px;
+             padding: 12px 14px; margin-bottom: 10px; }
+  .fila { display: flex; gap: 10px; align-items: flex-start; }
+  .avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+            color: #fff; font-weight: 700; font-size: 18px; }
+  .cuerpo { flex: 1; min-width: 0; }
+  .titulo { font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { color: var(--suave); font-size: 13px; margin-top: 2px; }
+  .desc { font-size: 14px; margin-top: 8px; line-height: 1.35; display: -webkit-box;
+          -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .acciones { display: flex; gap: 8px; margin-top: 10px; }
+  .abrir { flex: 1; text-align: center; background: var(--azul); color: #fff; text-decoration: none;
+           border-radius: 10px; padding: 9px; font-weight: 600; font-size: 15px; }
+  .fav { border: 1px solid var(--borde); background: none; border-radius: 10px; width: 46px;
+         font-size: 20px; color: var(--suave); }
+  .fav.si { color: #f5b301; }
+  .mas { display: block; width: 100%; padding: 12px; border: 0; border-radius: 12px;
+         background: var(--tarjeta); color: var(--azul); font-weight: 600; font-size: 15px; }
+  .vacio { text-align: center; color: var(--suave); padding: 50px 20px; line-height: 1.5; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--tarjeta);
+        border-top: 1px solid var(--borde); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: 0; background: none; padding: 10px 0 12px; color: var(--suave); font-size: 12px; }
+  nav button b { display: block; font-size: 21px; font-weight: 400; }
+  nav button.activo { color: var(--azul); }
+  mark { background: #229ed933; color: inherit; border-radius: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="encabezado">🔎 Superbuscador</h1>
+  <div class="caja">
+    <input id="q" type="text" placeholder="Ej. autocad español" autocomplete="off" enterkeyhint="search">
+    <button id="borrar" aria-label="Borrar" hidden>✕</button>
+  </div>
+  <div class="filtros" id="filtros">
+    <button class="chip activo" data-tipo="todos">Todos</button>
+    <button class="chip" data-tipo="canal">📢 Canales</button>
+    <button class="chip" data-tipo="grupo">👥 Grupos</button>
+    <button class="chip" data-min="1000">+1k miembros</button>
+    <button class="chip" data-min="10000">+10k</button>
+  </div>
+</header>
+
+<main>
+  <div class="info" id="info">Cargando canales…</div>
+  <div id="lista"></div>
+</main>
+
+<nav>
+  <button class="activo" data-vista="buscar"><b>🔎</b>Buscar</button>
+  <button data-vista="favoritos"><b>★</b>Favoritos</button>
+</nav>
+
+<script>
+const POR_PAGINA = 30;
+const COLORES = ["#e17076", "#7bc862", "#e5a64e", "#65aadd", "#a695e7", "#ee7aae", "#6ec9cb", "#faa774"];
+const $ = s => document.querySelector(s);
+
+let datos = [], actualizado = "";
+let estado = { q: "", tipo: "todos", min: 0, vista: "buscar", mostrar: POR_PAGINA };
+let favoritos = new Set();
+try { favoritos = new Set(JSON.parse(localStorage.getItem("favoritos") || "[]")); } catch (e) {}
+
+const normalizar = s => (s || "").toLowerCase().normalize("NFD")
+  .replace(/[̀-ͯ]/g, "").replace(/[_\-]/g, " ");
+const escapar = s => String(s).replace(/[&<>"']/g, c =>
+  ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const miembros = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+
+function guardarFavoritos() {
+  try { localStorage.setItem("favoritos", JSON.stringify([...favoritos])); } catch (e) {}
+}
+
+// Resalta las palabras buscadas sin romper los acentos del texto original.
+function resaltar(texto, palabras) {
+  if (!palabras.length) return escapar(texto);
+  const base = normalizar(texto);
+  const marcas = new Array(texto.length).fill(false);
+  for (const p of palabras) {
+    let i = base.indexOf(p);
+    while (i !== -1) { for (let k = i; k < i + p.length; k++) marcas[k] = true; i = base.indexOf(p, i + 1); }
+  }
+  let html = "", dentro = false;
+  for (let i = 0; i < texto.length; i++) {
+    if (marcas[i] !== dentro) { html += marcas[i] ? "<mark>" : "</mark>"; dentro = marcas[i]; }
+    html += escapar(texto[i]);
+  }
+  return html + (dentro ? "</mark>" : "");
+}
+
+function puntuar(c, palabras) {
+  let total = 0;
+  for (const p of palabras) {
+    let s = 0;
+    if (c._t.includes(p)) s += 5;
+    if (c._u.includes(p)) s += 3;
+    if (c._d.includes(p)) s += 1;
+    if (!s) return -1;            // todas las palabras deben aparecer
+    total += s;
+  }
+  return total + Math.log10(c.m + 10);
+}
+
+function resultados() {
+  const palabras = normalizar(estado.q).split(/\s+/).filter(p => p.length > 1);
+  let lista = estado.vista === "favoritos" ? datos.filter(c => favoritos.has(c.u)) : datos;
+  lista = lista.filter(c =>
+    (estado.tipo === "todos" || (estado.tipo === "grupo") === !!c.g) && c.m >= estado.min);
+  if (!palabras.length) return { palabras, lista };   // ya vienen ordenados por miembros
+  const puntuados = [];
+  for (const c of lista) { const s = puntuar(c, palabras); if (s >= 0) puntuados.push([s, c]); }
+  puntuados.sort((a, b) => b[0] - a[0]);
+  return { palabras, lista: puntuados.map(x => x[1]) };
+}
+
+function tarjeta(c, palabras) {
+  const color = COLORES[[...c.u].reduce((a, ch) => a + ch.charCodeAt(0), 0) % COLORES.length];
+  const inicial = escapar((c.t.match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase());
+  return `<div class="tarjeta">
+    <div class="fila">
+      <div class="avatar" style="background:${color}">${inicial}</div>
+      <div class="cuerpo">
+        <div class="titulo">${resaltar(c.t, palabras)}</div>
+        <div class="meta">${c.g ? "👥 Grupo" : "📢 Canal"} · ${miembros(c.m)} miembros · @${escapar(c.u)}</div>
+      </div>
+    </div>
+    ${c.d ? `<div class="desc">${resaltar(c.d, palabras)}</div>` : ""}
+    <div class="acciones">
+      <a class="abrir" href="https://t.me/${encodeURIComponent(c.u)}" target="_blank" rel="noopener">Abrir en Telegram</a>
+      <button class="fav ${favoritos.has(c.u) ? "si" : ""}" data-u="${escapar(c.u)}"
+        aria-label="Favorito">${favoritos.has(c.u) ? "★" : "☆"}</button>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const { palabras, lista } = resultados();
+  const visibles = lista.slice(0, estado.mostrar);
+  const enFav = estado.vista === "favoritos";
+  $("#encabezado").textContent = enFav ? "★ Favoritos" : "🔎 Superbuscador";
+  $("#info").textContent = datos.length
+    ? `${lista.length.toLocaleString("es")} ${enFav ? "favoritos" : "resultados"} · índice del ${actualizado}`
+    : $("#info").textContent;
+  if (!lista.length) {
+    $("#lista").innerHTML = `<div class="vacio">${enFav
+      ? "Aún no tienes favoritos.<br>Toca ☆ en un canal para guardarlo."
+      : "No encontré canales.<br>Prueba con menos palabras o quita filtros."}</div>`;
+    return;
+  }
+  $("#lista").innerHTML = visibles.map(c => tarjeta(c, palabras)).join("") +
+    (lista.length > visibles.length ? `<button class="mas" id="mas">Ver más (${lista.length - visibles.length})</button>` : "");
+}
+
+// --- Eventos -----------------------------------------------------------------
+let espera;
+$("#q").addEventListener("input", e => {
+  clearTimeout(espera);
+  $("#borrar").hidden = !e.target.value;
+  espera = setTimeout(() => { estado.q = e.target.value; estado.mostrar = POR_PAGINA; render(); scrollTo(0, 0); }, 150);
+});
+$("#q").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
+$("#borrar").onclick = () => { $("#q").value = ""; $("#borrar").hidden = true; estado.q = ""; render(); $("#q").focus(); };
+
+$("#filtros").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  if (b.dataset.tipo) {
+    estado.tipo = b.dataset.tipo;
+    document.querySelectorAll("[data-tipo]").forEach(x => x.classList.toggle("activo", x === b));
+  } else {
+    const min = +b.dataset.min;
+    estado.min = estado.min === min ? 0 : min;
+    document.querySelectorAll("[data-min]").forEach(x => x.classList.toggle("activo", +x.dataset.min === estado.min));
+  }
+  estado.mostrar = POR_PAGINA; render();
+});
+
+$("#lista").addEventListener("click", e => {
+  if (e.target.id === "mas") { estado.mostrar += POR_PAGINA; render(); return; }
+  const f = e.target.closest(".fav"); if (!f) return;
+  const u = f.dataset.u;
+  favoritos.has(u) ? favoritos.delete(u) : favoritos.add(u);
+  guardarFavoritos();
+  if (estado.vista === "favoritos") render();
+  else { f.classList.toggle("si"); f.textContent = favoritos.has(u) ? "★" : "☆"; }
+});
+
+document.querySelector("nav").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  estado.vista = b.dataset.vista; estado.mostrar = POR_PAGINA;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("activo", x === b));
+  render(); scrollTo(0, 0);
+});
+
+// --- Carga de datos ------------------------------------------------------------
+fetch("canales.json", { cache: "no-cache" })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(d => {
+    actualizado = d.actualizado;
+    datos = d.canales.map(c => ({ ...c, _t: normalizar(c.t), _u: normalizar(c.u), _d: normalizar(c.d) }));
+    render();
+  })
+  .catch(() => { $("#info").textContent = "No se pudo cargar canales.json. Revisa tu conexión."; });
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
