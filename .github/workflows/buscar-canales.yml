@@ -1,0 +1,42 @@
+name: Buscar canales
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: buscar-canales
+
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install telethon
+
+      - name: Descubrir canales
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+          SESION_STRING: ${{ secrets.SESION_STRING }}
+        run: python descubrir.py --max-minutos 120
+
+      - name: Exportar lista para la app
+        run: python exportar.py
+
+      - name: Guardar resultados
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add canales.db docs/canales.json
+          git diff --cached --quiet || git commit -m "Canales actualizados $(date -u +%F)"
+          git push
