@@ -4,16 +4,24 @@ on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
+  issues:
+    types: [opened]
 
 permissions:
   contents: write
+  issues: write
 
 concurrency: buscar-canales
 
 jobs:
   buscar:
+    if: github.event_name != 'issues' || github.event.issue.user.login == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DUENO: ${{ github.repository_owner }}
+      MINUTOS: ${{ github.event_name == 'issues' && '25' || '120' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -23,12 +31,15 @@ jobs:
 
       - run: pip install telethon
 
+      - name: Leer pedidos de la app
+        run: gh issue list --state open --author "$DUENO" --limit 50 --json number,title > pedidos.json
+
       - name: Descubrir canales
         env:
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
           SESION_STRING: ${{ secrets.SESION_STRING }}
-        run: python descubrir.py --max-minutos 120
+        run: python descubrir.py --pedidos pedidos.json --max-minutos "$MINUTOS"
 
       - name: Exportar lista para la app
         run: python exportar.py
@@ -38,5 +49,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add canales.db docs/canales.json
-          git diff --cached --quiet || git commit -m "Canales actualizados $(date -u +%F)"
+          git diff --cached --quiet && exit 0
+          git commit -m "Canales actualizados $(date -u +%F)"
+          git pull --rebase -X theirs || true
           git push
+
+      - name: Cerrar pedidos atendidos
+        run: |
+          jq -r '.[] | select(.title | ascii_downcase | startswith("buscar:")) | .number' pedidos.json |
+          while read -r n; do
+            gh issue close "$n" --comment "✅ Listo. Los canales aparecerán en tu app en unos minutos."
+          done
