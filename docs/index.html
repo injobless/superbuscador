@@ -56,6 +56,11 @@
   nav button b { display: block; font-size: 21px; font-weight: 400; }
   nav button.activo { color: var(--azul); }
   mark { background: #229ed933; color: inherit; border-radius: 3px; }
+  .pedir { background: var(--tarjeta); border: 1.5px dashed var(--azul); border-radius: 14px;
+           padding: 14px; text-align: center; margin: 4px 0 12px; }
+  .pedir p { margin: 0 0 10px; font-size: 14px; color: var(--suave); line-height: 1.4; }
+  .pedir a { display: inline-block; background: var(--azul); color: #fff; text-decoration: none;
+             border-radius: 10px; padding: 10px 16px; font-weight: 600; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -166,6 +171,28 @@ function tarjeta(c, palabras) {
   </div>`;
 }
 
+// Botón para pedir a GitHub que busque un tema nuevo en Telegram.
+function urlPedido(q) {
+  const host = location.hostname;
+  if (!host.endsWith(".github.io")) return null;
+  const dueno = host.split(".")[0];
+  const repo = location.pathname.split("/").filter(Boolean)[0] || host;
+  return `https://github.com/${dueno}/${repo}/issues/new?title=` +
+    encodeURIComponent("buscar: " + q.trim()) +
+    "&body=" + encodeURIComponent("Pedido desde la app. Toca «Create» (o «Submit new issue») para enviarlo.");
+}
+
+function cajaPedido(q, sinResultados) {
+  const url = urlPedido(q);
+  if (!url || q.trim().length < 2) return "";
+  return `<div class="pedir">
+    <p>${sinResultados ? "Todavía no tengo canales de" : "¿No está lo que buscas sobre"} <b>${escapar(q.trim())}</b>${sinResultados ? "." : "?"}<br>
+    Pídeme que lo busque en Telegram. En unos 20–30 min aparecerán aquí,
+    y desde entonces lo seguiré buscando cada día.</p>
+    <a href="${url}" target="_blank" rel="noopener">🔎 Buscar «${escapar(q.trim())}» en Telegram</a>
+  </div>`;
+}
+
 function render() {
   const { palabras, lista } = resultados();
   const visibles = lista.slice(0, estado.mostrar);
@@ -175,13 +202,15 @@ function render() {
     ? `${lista.length.toLocaleString("es")} ${enFav ? "favoritos" : "resultados"} · índice del ${actualizado}`
     : $("#info").textContent;
   if (!lista.length) {
-    $("#lista").innerHTML = `<div class="vacio">${enFav
-      ? "Aún no tienes favoritos.<br>Toca ☆ en un canal para guardarlo."
-      : "No encontré canales.<br>Prueba con menos palabras o quita filtros."}</div>`;
+    $("#lista").innerHTML = enFav
+      ? `<div class="vacio">Aún no tienes favoritos.<br>Toca ☆ en un canal para guardarlo.</div>`
+      : cajaPedido(estado.q, true) || `<div class="vacio">No encontré canales.<br>Prueba con menos palabras o quita filtros.</div>`;
     return;
   }
+  const hayMas = lista.length > visibles.length;
   $("#lista").innerHTML = visibles.map(c => tarjeta(c, palabras)).join("") +
-    (lista.length > visibles.length ? `<button class="mas" id="mas">Ver más (${lista.length - visibles.length})</button>` : "");
+    (hayMas ? `<button class="mas" id="mas">Ver más (${lista.length - visibles.length})</button>` : "") +
+    (!enFav && !hayMas ? cajaPedido(estado.q, false) : "");
 }
 
 // --- Eventos -----------------------------------------------------------------
