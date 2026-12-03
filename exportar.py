@@ -1,4 +1,4 @@
-"""Exporta los canales relevantes a docs/canales.json para la app del celular.
+"""Exporta todos los canales encontrados a docs/canales.json para la app del celular.
 
 Uso: python exportar.py
 """
@@ -14,7 +14,7 @@ SALIDA = Path(__file__).parent / "docs" / "canales.json"
 def main():
     filas = db.con().execute("""
         SELECT username, titulo, descripcion, miembros, es_grupo FROM canales
-        WHERE relevancia > 0 AND username IS NOT NULL
+        WHERE username IS NOT NULL
         ORDER BY miembros DESC
     """).fetchall()
     canales = [{

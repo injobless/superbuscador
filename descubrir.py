@@ -12,9 +12,12 @@ Uso:
   python descubrir.py --fases explorar,resolver
   python descubrir.py --rondas 3
   python descubrir.py --max-minutos 120   # se detiene solo a las 2 horas
+  python descubrir.py --tema "neodata"    # agrega un tema nuevo y lo busca
+  python descubrir.py --pedidos pedidos.json   # temas pedidos desde la app (GitHub Issues)
 """
 import argparse
 import asyncio
+import json
 import logging
 import re
 import time
@@ -40,13 +43,43 @@ def normalizar(texto):
     return "".join(ch for ch in texto if not unicodedata.combining(ch))
 
 
-_PATRONES = [re.compile(r"(?<![a-z0-9])" + re.escape(normalizar(p)) + r"(?![a-z0-9])")
-             for p in config.PALABRAS_CLAVE]
+_PATRONES = []
+
+
+def cargar_palabras():
+    """Palabras clave = las de config.py + los temas pedidos desde la app."""
+    global _PATRONES
+    palabras = dict.fromkeys(normalizar(p) for p in config.PALABRAS_CLAVE + db.temas())
+    _PATRONES = [re.compile(r"(?<![a-z0-9])" + re.escape(p) + r"(?![a-z0-9])")
+                 for p in palabras if p.strip()]
 
 
 def relevancia(*textos):
+    if not _PATRONES:
+        cargar_palabras()
     t = normalizar(" ".join(x or "" for x in textos)).replace("_", " ")
     return sum(1 for p in _PATRONES if p.search(t))
+
+
+def leer_pedidos(ruta):
+    """Lee los Issues de GitHub cuyo título empieza con 'buscar:'."""
+    temas = []
+    for issue in json.load(open(ruta, encoding="utf-8")):
+        titulo = issue.get("title", "")
+        if titulo.lower().startswith("buscar:"):
+            tema = " ".join(titulo[7:].split())[:60]
+            if len(tema) >= 2:
+                temas.append(tema)
+    return temas
+
+
+def agregar_temas(temas):
+    nuevos = [t for t in temas if db.agregar_tema(t)]
+    if nuevos:
+        cargar_palabras()
+        cambiados = db.recalcular_relevancia(relevancia)
+        log.info("Temas nuevos: %s (%d canales ya guardados ahora son relevantes)",
+                 ", ".join(nuevos), cambiados)
 
 
 FIN = None   # momento en que hay que parar (si se usa --max-minutos)
@@ -105,8 +138,10 @@ async def guardar_chat(cliente, chat, origen, profundidad):
 # --- Fase 1 ------------------------------------------------------------------
 
 async def fase_buscar(cliente):
+    # Primero los temas pedidos más recientes, luego los de config.py
+    terminos = list(reversed(db.temas())) + config.TERMINOS
     consultas = [q for q in dict.fromkeys(f"{t} {s}".strip()
-                                          for t in config.TERMINOS for s in config.SUFIJOS)
+                                          for t in terminos for s in config.SUFIJOS)
                  if not db.busqueda_hecha(q)]
     log.info("Fase 1: %d búsquedas nuevas", len(consultas))
     for i, q in enumerate(consultas, 1):
@@ -193,7 +228,12 @@ async def main():
     ap.add_argument("--fases", default="buscar,explorar,resolver")
     ap.add_argument("--rondas", type=int, default=5, help="rondas de explorar+resolver")
     ap.add_argument("--max-minutos", type=float, default=0, help="parar solo después de N minutos")
+    ap.add_argument("--tema", action="append", default=[], help="tema nuevo a buscar (se puede repetir)")
+    ap.add_argument("--pedidos", help="archivo JSON con los Issues de GitHub")
     args = ap.parse_args()
+    temas = args.tema + (leer_pedidos(args.pedidos) if args.pedidos else [])
+    agregar_temas(temas)
+    cargar_palabras()
     fases = set(args.fases.split(","))
     global FIN
     if args.max_minutos:

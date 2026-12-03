@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS pendientes(
 );
 CREATE TABLE IF NOT EXISTS descartados(username TEXT PRIMARY KEY COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS busquedas(q TEXT PRIMARY KEY, fecha REAL);
+-- temas pedidos desde la app (se suman a config.TERMINOS y PALABRAS_CLAVE)
+CREATE TABLE IF NOT EXISTS temas(tema TEXT PRIMARY KEY COLLATE NOCASE, fecha REAL);
 """
 
 _con = None
@@ -159,6 +161,29 @@ def marcar_busqueda(q):
     c.commit()
 
 
+def agregar_tema(tema):
+    """Guarda un tema pedido. Devuelve True si es nuevo."""
+    c = con()
+    cur = c.execute("INSERT OR IGNORE INTO temas VALUES (?,?)", (tema, time.time()))
+    c.commit()
+    return cur.rowcount == 1
+
+
+def temas():
+    return [f["tema"] for f in con().execute("SELECT tema FROM temas ORDER BY fecha")]
+
+
+def recalcular_relevancia(funcion):
+    """Vuelve a calificar todos los canales guardados (cuando hay temas nuevos)."""
+    c = con()
+    filas = c.execute("SELECT id, username, titulo, descripcion, relevancia FROM canales").fetchall()
+    cambios = [(r, f["id"]) for f in filas
+               if (r := funcion(f["titulo"], f["descripcion"], f["username"])) != f["relevancia"]]
+    c.executemany("UPDATE canales SET relevancia=? WHERE id=?", cambios)
+    c.commit()
+    return len(cambios)
+
+
 def cerrar():
     """Vuelca todo al archivo .db (para poder subirlo a GitHub) y cierra."""
     global _con
@@ -176,7 +201,7 @@ def _consulta_fts(texto, operador):
     return f" {operador} ".join(f'"{p}"*' for p in palabras)
 
 
-def buscar(texto, limite=10, desde=0, solo_relevantes=True):
+def buscar(texto, limite=10, desde=0, solo_relevantes=False):
     """Devuelve (total, filas). Primero exige todas las palabras; si no hay
     resultados, acepta cualquiera. Ordena por coincidencia y popularidad."""
     filtro = "AND c.relevancia>0" if solo_relevantes else ""
