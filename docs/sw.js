@@ -1,6 +1,6 @@
 // Permite abrir la app sin internet y la mantiene rápida.
-const CACHE = "superbuscador-v1";
-const BASE = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png"];
+const CACHE = "superbuscador-v2";
+const BASE = ["./", "index.html", "gram.js", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));
@@ -12,7 +12,7 @@ self.addEventListener("activate", e => {
     .then(() => self.clients.claim()));
 });
 
-// Primero intenta la red (para tener la lista más nueva); si no hay, usa la copia guardada.
+// Primero la red (para tener la versión más nueva); sin internet, la copia guardada.
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
