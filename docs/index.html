@@ -27,6 +27,13 @@
   .caja .x { border: 0; background: none; font-size: 18px; color: #6b7785; padding: 6px; }
   .caja .ir { border: 0; background: var(--azul); color: #fff; border-radius: 9px; padding: 8px 12px;
               font-size: 15px; font-weight: 600; }
+  .modos { display: flex; background: #ffffff26; border-radius: 11px; padding: 3px; margin-top: 10px; }
+  .modos button { flex: 1; border: 0; background: none; color: #fff; border-radius: 9px; padding: 7px 4px;
+                  font-size: 14px; line-height: 1.2; }
+  .modos button small { display: block; font-size: 11px; opacity: .8; }
+  .modos button.activo { background: #fff; color: var(--azul); font-weight: 600; }
+  .aviso .otra { display: inline-block; margin-top: 8px; border: 0; background: var(--azul); color: #fff;
+                 border-radius: 9px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
   .filtros { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
   .chip { flex: none; border: 1px solid #ffffff80; background: none; color: #fff; border-radius: 20px;
           padding: 6px 13px; font-size: 14px; }
@@ -100,6 +107,10 @@
     <button type="button" class="x" id="borrar" aria-label="Borrar" hidden>✕</button>
     <button type="submit" class="ir" id="ir">Buscar</button>
   </form>
+  <div class="modos" id="modos">
+    <button type="button" data-modo="rapida">⚡ Rápida<small>~20 segundos</small></button>
+    <button type="button" data-modo="fondo">🔍 A fondo<small>~3 minutos</small></button>
+  </div>
   <div class="filtros" id="filtros">
     <button class="chip activo" data-tipo="todos">Todos</button>
     <button class="chip" data-tipo="canal">📢 Canales</button>
@@ -136,10 +147,11 @@ const SUFIJOS = ["", "español", "curso", "cursos", "gratis", "vip", "grupo", "c
   "free", "group", "channel", "signals", "community", "news", "course", "academy"];
 const PREFIJOS = ["curso de", "grupo de", "canal de", "aprende", "club", "mundo"];
 const LETRAS = "abcdefghijklmnopqrstuvwxyz".split("");
-const MAX_SEMILLAS = 30;          // canales a explorar por búsqueda (bola de nieve)
-const MAX_RESOLVER = 10;          // @menciones a revisar por búsqueda (Telegram limita esto)
-const MAX_DESCRIPCIONES = 25;     // descripciones a completar por búsqueda
-const TIEMPO_MAX = 180000;        // la búsqueda en vivo se detiene sola a los 3 minutos
+// Qué tanto busca cada modo
+const MODOS = {
+  rapida: { sufijos: 10, prefijos: false, letras: false, semillas: 6,  resolver: 3,  descripciones: 12, tiempo: 30000 },
+  fondo:  { sufijos: 99, prefijos: true,  letras: true,  semillas: 30, resolver: 10, descripciones: 25, tiempo: 180000 },
+};
 const POR_PAGINA = 30;
 const COLORES = ["#e17076", "#7bc862", "#e5a64e", "#65aadd", "#a695e7", "#ee7aae", "#6ec9cb", "#faa774"];
 const NO_SON_USUARIOS = new Set(["joinchat", "addstickers", "addemoji", "share", "proxy", "socks", "setlanguage",
@@ -191,7 +203,8 @@ let entidades = new Map();   // usuario(minúsculas) -> objeto de Telegram (para
 let favoritos = new Set();
 let recienNuevos = new Set();
 const yaAnimados = new Set();
-let estado = { q: "", tipo: "todos", min: 0, vista: "buscar", mostrar: POR_PAGINA };
+let estado = { q: "", tipo: "todos", min: 0, vista: "buscar", mostrar: POR_PAGINA,
+               modo: ajustes.leer("modo") === "fondo" ? "fondo" : "rapida" };
 let vivo = null;             // búsqueda en curso
 let cliente = null, conectado = false, yo = null;
 
@@ -425,7 +438,8 @@ function usuariosEnMensaje(m, encontrados) {
   for (const x of (m.message || "").matchAll(/(?<![\w@\/])@([A-Za-z][A-Za-z0-9_]{3,31})\b/g)) encontrados.add(x[1]);
 }
 
-async function buscarEnVivo(q) {
+async function buscarEnVivo(q, modo = estado.modo) {
+  const M = MODOS[modo] || MODOS.rapida;
   const palabras = palabrasDe(q);
   if (!palabras.length) return;
   if (vivo) vivo.cancelado = true;
@@ -440,7 +454,7 @@ async function buscarEnVivo(q) {
   const yoMismo = { cancelado: false, fase: "Buscando en Telegram", nuevos: 0, avance: 0, inicio: Date.now() };
   vivo = yoMismo;
   recienNuevos = new Set();
-  const sigue = () => !yoMismo.cancelado && Date.now() - yoMismo.inicio < TIEMPO_MAX;
+  const sigue = () => !yoMismo.cancelado && Date.now() - yoMismo.inicio < M.tiempo;
   const tema = claveTema(palabras);
   const coincide = k => { const c = canales[k]; return c && puntuar(c, palabras) >= 0; };
   const anotar = n => { if (n) { yoMismo.nuevos += n; render(); } };
@@ -452,9 +466,9 @@ async function buscarEnVivo(q) {
     // 1) Muchas búsquedas en Telegram (los primeros resultados salen en 1-3 s)
     const unaPalabra = !/\s/.test(base);
     const variantes = [...new Set([
-      ...SUFIJOS.map(s => (base + " " + s).trim()),
-      ...PREFIJOS.map(p => p + " " + base),
-      ...LETRAS.map(l => unaPalabra ? base + l : base + " " + l),   // truco: "tradinga", "tradingb"…
+      ...SUFIJOS.slice(0, M.sufijos).map(s => (base + " " + s).trim()),
+      ...(M.prefijos ? PREFIJOS.map(p => p + " " + base) : []),
+      ...(M.letras ? LETRAS.map(l => unaPalabra ? base + l : base + " " + l) : []),   // truco: "tradinga", "tradingb"…
     ])];
     let fallos = 0;
     for (let i = 0; i < variantes.length && sigue(); i++) {
@@ -479,7 +493,7 @@ async function buscarEnVivo(q) {
     const semillas = () => Object.keys(canales)
       .filter(k => !explorados.has(k) && (coincide(k) || (canales[k].r && canales[k].r[tema])))
       .sort((a, b) => prioridad(b) - prioridad(a));
-    for (let n = 0; n < MAX_SEMILLAS && sigue(); n++) {
+    for (let n = 0; n < M.semillas && sigue(); n++) {
       const k = semillas()[0];
       if (!k) break;
       explorados.add(k);
@@ -490,7 +504,7 @@ async function buscarEnVivo(q) {
         continue;
       }
       if (!entidades.has(k)) continue;
-      yoMismo.fase = `Revisando @${c.u}`; yoMismo.avance = 0.5 + n / MAX_SEMILLAS * 0.3; render();
+      yoMismo.fase = `Revisando @${c.u}`; yoMismo.avance = 0.5 + n / M.semillas * 0.3; render();
       try {
         const h = await cliente.invoke(new Api.messages.GetHistory({
           peer: entidades.get(k), limit: 100, offsetId: 0, offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: bigInt(0),
@@ -505,7 +519,7 @@ async function buscarEnVivo(q) {
 
     // 3) Revisa algunas @menciones que contengan lo que buscas
     const candidatos = [...pendientesU].filter(u => !NO_SON_USUARIOS.has(u.toLowerCase()) && !/bot$/i.test(u)
-      && !canales[u.toLowerCase()] && palabras.some(p => normalizar(u).includes(p))).slice(0, MAX_RESOLVER);
+      && !canales[u.toLowerCase()] && palabras.some(p => normalizar(u).includes(p))).slice(0, M.resolver);
     for (let i = 0; i < candidatos.length && sigue(); i++) {
       yoMismo.fase = `Revisando @${candidatos[i]}`; yoMismo.avance = 0.8 + i / candidatos.length * 0.1; render();
       try {
@@ -516,7 +530,7 @@ async function buscarEnVivo(q) {
     }
 
     // 4) Completa descripción y miembros de los mejores resultados
-    const sinDatos = resultados().lista.filter(c => !c.d && entidades.has(c.u.toLowerCase())).slice(0, MAX_DESCRIPCIONES);
+    const sinDatos = resultados().lista.filter(c => !c.d && entidades.has(c.u.toLowerCase())).slice(0, M.descripciones);
     for (let i = 0; i < sinDatos.length && sigue(); i++) {
       const k = sinDatos[i].u.toLowerCase();
       yoMismo.fase = "Completando descripciones"; yoMismo.avance = 0.9 + i / sinDatos.length * 0.1; render();
@@ -539,7 +553,8 @@ async function buscarEnVivo(q) {
     if (!renderProgreso.aviso && !yoMismo.cancelado) {
       const total = resultados().lista.length;
       renderProgreso.aviso = `✅ Listo: <b>${total}</b> canales para «${escapar(base)}»` +
-        (yoMismo.nuevos ? ` (${yoMismo.nuevos} nuevos).` : ".") + (nota ? "<br>" + nota : "");
+        (yoMismo.nuevos ? ` (${yoMismo.nuevos} nuevos).` : ".") + (nota ? "<br>" + nota : "") +
+        (modo === "rapida" ? `<br><button class="otra" id="aFondo">🔍 Buscar a fondo (~3 min)</button>` : "");
     }
     vivo = null;
     almacen.guardar("canales", canales);
@@ -649,7 +664,7 @@ function pintarCuenta() {
 function cambiarVista(v) {
   estado.vista = v; estado.mostrar = POR_PAGINA;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("activo", x.dataset.vista === v));
-  $("#filtros").hidden = v === "cuenta";
+  $("#filtros").hidden = $("#modos").hidden = v === "cuenta";
   $("#formBusqueda").hidden = v === "cuenta";
   render(); scrollTo(0, 0);
 }
@@ -665,10 +680,19 @@ $("#formBusqueda").addEventListener("submit", e => {
   estado.q = $("#q").value; estado.mostrar = POR_PAGINA;
   $("#q").blur();
   if (estado.vista !== "buscar") cambiarVista("buscar");
-  buscarEnVivo(estado.q);
+  buscarEnVivo(estado.q, estado.modo);
   render(); scrollTo(0, 0);
 });
 $("#borrar").onclick = () => { $("#q").value = ""; $("#borrar").hidden = true; estado.q = ""; render(); $("#q").focus(); };
+
+function pintarModos() {
+  document.querySelectorAll("#modos button").forEach(b => b.classList.toggle("activo", b.dataset.modo === estado.modo));
+}
+pintarModos();
+$("#modos").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  estado.modo = b.dataset.modo; ajustes.guardar("modo", estado.modo); pintarModos();
+});
 
 $("#filtros").addEventListener("click", e => {
   const b = e.target.closest(".chip"); if (!b) return;
@@ -686,6 +710,7 @@ $("#filtros").addEventListener("click", e => {
 document.addEventListener("click", e => {
   const id = e.target.id;
   if (id === "mas") { estado.mostrar += POR_PAGINA; render(); return; }
+  if (id === "aFondo") { buscarEnVivo(estado.q, "fondo"); render(); return; }
   if (id === "detener" && vivo) { vivo.cancelado = true; vivo = null; renderProgreso.aviso = "Búsqueda detenida."; render(); return; }
   if (id === "entrar") { iniciarSesion(); return; }
   if (id === "cancelarLogin" && respuestaLogin) {
