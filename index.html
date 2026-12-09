@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Superbuscador</title>
+<meta name="theme-color" content="#229ED9">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --azul: #229ED9; --fondo: #f3f5f8; --tarjeta: #fff; --texto: #17212b;
+    --suave: #6b7785; --borde: #e2e6eb; --rojo: #e5484d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #0e1621; --tarjeta: #17212b; --texto: #e9eef3; --suave: #8b98a5; --borde: #24313f; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--fondo); color: var(--texto); padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--azul); color: #fff;
+           padding: calc(12px + env(safe-area-inset-top)) 14px 12px; box-shadow: 0 2px 8px #0002; }
+  h1 { margin: 0 0 10px; font-size: 19px; font-weight: 650; }
+  form.caja { display: flex; align-items: center; background: #fff; border-radius: 12px; padding: 0 4px 0 12px; margin: 0; }
+  .caja input { flex: 1; min-width: 0; border: 0; outline: 0; font-size: 17px; padding: 12px 6px; background: none; color: #17212b; }
+  .caja .x { border: 0; background: none; font-size: 18px; color: #6b7785; padding: 6px; }
+  .caja .ir { border: 0; background: var(--azul); color: #fff; border-radius: 9px; padding: 8px 12px;
+              font-size: 15px; font-weight: 600; }
+  .filtros { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+  .chip { flex: none; border: 1px solid #ffffff80; background: none; color: #fff; border-radius: 20px;
+          padding: 6px 13px; font-size: 14px; }
+  .chip.activo { background: #fff; color: var(--azul); border-color: #fff; font-weight: 600; }
+  .progreso { display: flex; align-items: center; gap: 10px; background: var(--tarjeta); border: 1px solid var(--borde);
+              border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size: 14px; }
+  .progreso .txt { flex: 1; }
+  .progreso button { border: 0; background: none; color: var(--rojo); font-weight: 600; font-size: 14px; }
+  .giro { width: 18px; height: 18px; border: 2.5px solid var(--borde); border-top-color: var(--azul);
+          border-radius: 50%; animation: g .8s linear infinite; flex: none; }
+  @keyframes g { to { transform: rotate(360deg); } }
+  .barra { height: 3px; background: var(--borde); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+  .barra i { display: block; height: 100%; background: var(--azul); transition: width .3s; }
+  main { padding: 12px; max-width: 720px; margin: 0 auto; }
+  .info { color: var(--suave); font-size: 13px; margin: 2px 4px 10px; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px;
+             padding: 12px 14px; margin-bottom: 10px; }
+  .tarjeta.nuevo { border-color: var(--azul); }
+  .tarjeta.entra { animation: entra .5s ease; }
+  @keyframes entra { from { opacity: 0; transform: translateY(6px); } }
+  .fila { display: flex; gap: 10px; align-items: flex-start; }
+  .avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+            color: #fff; font-weight: 700; font-size: 18px; }
+  .cuerpo { flex: 1; min-width: 0; }
+  .titulo { font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { color: var(--suave); font-size: 13px; margin-top: 2px; }
+  .desc { font-size: 14px; margin-top: 8px; line-height: 1.35; display: -webkit-box;
+          -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .acciones { display: flex; gap: 8px; margin-top: 10px; }
+  .abrir { flex: 1; text-align: center; background: var(--azul); color: #fff; text-decoration: none;
+           border-radius: 10px; padding: 9px; font-weight: 600; font-size: 15px; }
+  .fav { border: 1px solid var(--borde); background: none; border-radius: 10px; width: 46px;
+         font-size: 20px; color: var(--suave); }
+  .fav.si { color: #f5b301; }
+  .mas { display: block; width: 100%; padding: 12px; border: 0; border-radius: 12px;
+         background: var(--tarjeta); color: var(--azul); font-weight: 600; font-size: 15px; margin-bottom: 10px; }
+  .vacio { text-align: center; color: var(--suave); padding: 40px 20px; line-height: 1.5; }
+  .aviso { background: #fff4e5; color: #7a4b00; border-radius: 12px; padding: 10px 12px; font-size: 14px;
+           margin-bottom: 10px; line-height: 1.4; }
+  @media (prefers-color-scheme: dark) { .aviso { background: #3a2a10; color: #ffd28a; } }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--tarjeta);
+        border-top: 1px solid var(--borde); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+  nav button { flex: 1; border: 0; background: none; padding: 10px 0 12px; color: var(--suave); font-size: 12px; }
+  nav button b { display: block; font-size: 21px; font-weight: 400; }
+  nav button.activo { color: var(--azul); }
+  mark { background: #229ed933; color: inherit; border-radius: 3px; }
+
+  /* Pantalla de inicio de sesión y cuenta */
+  .panel { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 16px; padding: 18px; margin-bottom: 12px; }
+  .panel h2 { margin: 0 0 6px; font-size: 20px; }
+  .panel p { margin: 0 0 14px; color: var(--suave); font-size: 14px; line-height: 1.45; }
+  .panel label { display: block; font-size: 13px; color: var(--suave); margin: 10px 0 4px; }
+  .panel input { width: 100%; font-size: 17px; padding: 12px; border: 1px solid var(--borde); border-radius: 10px;
+                 background: var(--fondo); color: var(--texto); outline: 0; }
+  .panel input:focus { border-color: var(--azul); }
+  .boton { display: block; width: 100%; margin-top: 16px; padding: 13px; border: 0; border-radius: 12px;
+           background: var(--azul); color: #fff; font-size: 16px; font-weight: 600; }
+  .boton.gris { background: var(--fondo); color: var(--texto); border: 1px solid var(--borde); }
+  .boton.rojo { background: none; color: var(--rojo); border: 1px solid var(--rojo); }
+  .boton:disabled { opacity: .6; }
+  .error { color: var(--rojo); font-size: 14px; margin-top: 10px; }
+  .paso { color: var(--azul); font-weight: 700; font-size: 13px; letter-spacing: .3px; margin-bottom: 4px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header id="cabecera">
+  <h1 id="encabezado">⚡ Superbuscador</h1>
+  <form class="caja" id="formBusqueda" autocomplete="off">
+    <input id="q" type="text" placeholder="¿Qué canales buscas?" enterkeyhint="search">
+    <button type="button" class="x" id="borrar" aria-label="Borrar" hidden>✕</button>
+    <button type="submit" class="ir" id="ir">Buscar</button>
+  </form>
+  <div class="filtros" id="filtros">
+    <button class="chip activo" data-tipo="todos">Todos</button>
+    <button class="chip" data-tipo="canal">📢 Canales</button>
+    <button class="chip" data-tipo="grupo">👥 Grupos</button>
+    <button class="chip" data-min="1000">+1k miembros</button>
+    <button class="chip" data-min="10000">+10k</button>
+  </div>
+</header>
+
+<main>
+  <div id="progreso"></div>
+  <div class="info" id="info"></div>
+  <div id="lista"></div>
+  <div id="cuenta" hidden></div>
+  <div id="login" hidden></div>
+</main>
+
+<nav id="nav">
+  <button class="activo" data-vista="buscar"><b>⚡</b>Buscar</button>
+  <button data-vista="favoritos"><b>★</b>Favoritos</button>
+  <button data-vista="cuenta"><b>👤</b>Cuenta</button>
+</nav>
+
+<script src="gram.js"></script>
+<script>
+"use strict";
+/* ======================================================================
+   Configuración
+   ====================================================================== */
+// Cada tema se busca con muchas variantes: Telegram da pocos resultados por búsqueda,
+// pero cada variante devuelve canales distintos.
+const SUFIJOS = ["", "español", "curso", "cursos", "gratis", "vip", "grupo", "canal", "mexico", "latam",
+  "pdf", "tutoriales", "libros", "comunidad", "noticias", "oficial", "academia", "pro", "2026",
+  "free", "group", "channel", "signals", "community", "news", "course", "academy"];
+const PREFIJOS = ["curso de", "grupo de", "canal de", "aprende", "club", "mundo"];
+const LETRAS = "abcdefghijklmnopqrstuvwxyz".split("");
+const MAX_SEMILLAS = 30;          // canales a explorar por búsqueda (bola de nieve)
+const MAX_RESOLVER = 10;          // @menciones a revisar por búsqueda (Telegram limita esto)
+const MAX_DESCRIPCIONES = 25;     // descripciones a completar por búsqueda
+const TIEMPO_MAX = 180000;        // la búsqueda en vivo se detiene sola a los 3 minutos
+const POR_PAGINA = 30;
+const COLORES = ["#e17076", "#7bc862", "#e5a64e", "#65aadd", "#a695e7", "#ee7aae", "#6ec9cb", "#faa774"];
+const NO_SON_USUARIOS = new Set(["joinchat", "addstickers", "addemoji", "share", "proxy", "socks", "setlanguage",
+  "addlist", "boost", "addtheme", "iv", "contact", "login", "c", "s"]);
+
+const $ = s => document.querySelector(s);
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+
+/* ======================================================================
+   Almacenamiento en el celular (IndexedDB, con respaldo en memoria)
+   ====================================================================== */
+const almacen = (() => {
+  let db = null;
+  const abrir = () => new Promise(res => {
+    try {
+      const r = indexedDB.open("superbuscador", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("datos");
+      r.onsuccess = () => { db = r.result; res(); };
+      r.onerror = () => res();
+    } catch (e) { res(); }
+  });
+  const listo = abrir();
+  return {
+    async leer(clave) {
+      await listo; if (!db) return undefined;
+      return new Promise(res => {
+        try { const r = db.transaction("datos").objectStore("datos").get(clave);
+              r.onsuccess = () => res(r.result); r.onerror = () => res(undefined); }
+        catch (e) { res(undefined); }
+      });
+    },
+    async guardar(clave, valor) {
+      await listo; if (!db) return;
+      try { db.transaction("datos", "readwrite").objectStore("datos").put(valor, clave); } catch (e) {}
+    },
+  };
+})();
+
+const ajustes = {
+  leer(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  guardar(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} },
+};
+
+/* ======================================================================
+   Estado
+   ====================================================================== */
+let canales = {};            // usuario(minúsculas) -> {u,t,d,m,g,x}
+let entidades = new Map();   // usuario(minúsculas) -> objeto de Telegram (para consultar sin gastar límites)
+let favoritos = new Set();
+let recienNuevos = new Set();
+const yaAnimados = new Set();
+let estado = { q: "", tipo: "todos", min: 0, vista: "buscar", mostrar: POR_PAGINA };
+let vivo = null;             // búsqueda en curso
+let cliente = null, conectado = false, yo = null;
+
+try { favoritos = new Set(JSON.parse(ajustes.leer("favoritos") || "[]").map(x => String(x).toLowerCase())); } catch (e) {}
+
+/* ======================================================================
+   Utilidades de texto
+   ====================================================================== */
+const normalizar = s => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[_\-]/g, " ");
+const palabrasDe = q => normalizar(q).split(/\s+/).filter(p => p.length > 1);
+const escapar = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const miembros = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
+
+function resaltar(texto, palabras) {
+  texto = texto || "";
+  if (!palabras.length) return escapar(texto);
+  const base = normalizar(texto), marcas = new Array(texto.length).fill(false);
+  for (const p of palabras) {
+    let i = base.indexOf(p);
+    while (i !== -1) { for (let k = i; k < i + p.length; k++) marcas[k] = true; i = base.indexOf(p, i + 1); }
+  }
+  let html = "", dentro = false;
+  for (let i = 0; i < texto.length; i++) {
+    if (marcas[i] !== dentro) { html += marcas[i] ? "<mark>" : "</mark>"; dentro = marcas[i]; }
+    html += escapar(texto[i]);
+  }
+  return html + (dentro ? "</mark>" : "");
+}
+
+function puntuar(c, palabras) {
+  const t = normalizar(c.t), u = normalizar(c.u), d = normalizar(c.d);
+  let total = 0;
+  for (const p of palabras) {
+    let s = 0;
+    if (t.includes(p)) s += 5;
+    if (u.includes(p)) s += 3;
+    if (d.includes(p)) s += 1;
+    if (!s) return -1;
+    total += s;
+  }
+  return total + Math.log10((c.m || 0) + 10);
+}
+
+/* ======================================================================
+   Guardar canales encontrados
+   ====================================================================== */
+let guardadoPendiente = null;
+function guardarPronto() {
+  clearTimeout(guardadoPendiente);
+  guardadoPendiente = setTimeout(() => almacen.guardar("canales", canales), 1500);
+}
+
+function usuarioDe(chat) {
+  if (chat.username) return chat.username;
+  const activo = (chat.usernames || []).find(x => x.active);
+  return activo ? activo.username : null;
+}
+
+const claveTema = palabras => palabras.join(" ");
+
+// Anota que el canal k está relacionado con un tema (lo encontró Telegram o un canal del tema).
+function relacionar(k, tema) {
+  const c = canales[k]; if (!c || !tema) return;
+  c.r = c.r || {};
+  c.r[tema] = (c.r[tema] || 0) + 1;
+  const temas = Object.keys(c.r);
+  if (temas.length > 20) delete c.r[temas[0]];
+}
+
+// Recibe un chat de Telegram; si es canal/grupo público lo guarda. Devuelve true si es nuevo.
+function registrar(chat, tema) {
+  if (!chat || chat.className !== "Channel") return false;
+  const u = usuarioDe(chat);
+  if (!u) return false;
+  const k = u.toLowerCase();
+  if (!chat.min || !entidades.has(k)) entidades.set(k, chat);
+  const previo = canales[k];
+  const nuevo = {
+    u, t: chat.title || u,
+    d: previo?.d || "",
+    m: chat.participantsCount ?? previo?.m ?? 0,
+    g: chat.megagroup ? 1 : 0,
+    x: previo?.x || 0,
+    r: previo?.r,
+    v: previo?.v,
+  };
+  canales[k] = nuevo;
+  relacionar(k, tema);
+  guardarPronto();
+  if (!previo) { recienNuevos.add(k); return true; }
+  return false;
+}
+
+/* ======================================================================
+   Pantalla principal
+   ====================================================================== */
+function resultados() {
+  const palabras = palabrasDe(estado.q);
+  let lista = Object.values(canales);
+  if (estado.vista === "favoritos") lista = lista.filter(c => favoritos.has(c.u.toLowerCase()));
+  lista = lista.filter(c => (estado.tipo === "todos" || (estado.tipo === "grupo") === !!c.g) && (c.m || 0) >= estado.min);
+  const relacionados = new Set();
+  if (!palabras.length) return { palabras, relacionados, lista: estado.vista === "favoritos" ? lista : [] };
+  const tema = claveTema(palabras);
+  const puntuados = [], extra = [];
+  for (const c of lista) {
+    const s = puntuar(c, palabras);
+    if (s >= 0) puntuados.push([s, c]);
+    else if (c.r && c.r[tema]) extra.push([c.r[tema] * 2 + Math.log10((c.m || 0) + 10), c]);
+  }
+  puntuados.sort((a, b) => b[0] - a[0]);
+  extra.sort((a, b) => b[0] - a[0]);
+  for (const [, c] of extra) relacionados.add(c.u.toLowerCase());
+  return { palabras, relacionados, lista: puntuados.map(x => x[1]).concat(extra.map(x => x[1])) };
+}
+
+function tarjeta(c, palabras, relacionado) {
+  const k = c.u.toLowerCase();
+  const color = COLORES[[...k].reduce((a, ch) => a + ch.charCodeAt(0), 0) % COLORES.length];
+  const inicial = escapar(((c.t || c.u).match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase());
+  const fav = favoritos.has(k);
+  const nuevo = recienNuevos.has(k), animar = nuevo && !yaAnimados.has(k);
+  if (animar) yaAnimados.add(k);
+  return `<div class="tarjeta${nuevo ? " nuevo" : ""}${animar ? " entra" : ""}">
+    <div class="fila">
+      <div class="avatar" style="background:${color}">${inicial}</div>
+      <div class="cuerpo">
+        <div class="titulo">${resaltar(c.t, palabras)}</div>
+        <div class="meta">${relacionado ? "🔗 Relacionado · " : ""}${c.g ? "👥 Grupo" : "📢 Canal"}${c.m ? " · " + miembros(c.m) + " miembros" : ""} · @${escapar(c.u)}</div>
+      </div>
+    </div>
+    ${c.d && c.d.trim() ? `<div class="desc">${resaltar(c.d.trim(), palabras)}</div>` : ""}
+    <div class="acciones">
+      <a class="abrir" href="https://t.me/${encodeURIComponent(c.u)}" target="_blank" rel="noopener">Abrir en Telegram</a>
+      <button class="fav ${fav ? "si" : ""}" data-u="${escapar(k)}" aria-label="Favorito">${fav ? "★" : "☆"}</button>
+    </div>
+  </div>`;
+}
+
+function renderProgreso() {
+  const p = $("#progreso");
+  if (!vivo) { p.innerHTML = vivo === null && renderProgreso.aviso ? `<div class="aviso">${renderProgreso.aviso}</div>` : ""; return; }
+  const pct = Math.min(100, Math.round(vivo.avance * 100));
+  p.innerHTML = `<div class="progreso"><div class="giro"></div>
+    <div class="txt">${escapar(vivo.fase)} · <b>${vivo.nuevos}</b> nuevos
+      <div class="barra"><i style="width:${pct}%"></i></div></div>
+    <button id="detener">Detener</button></div>`;
+}
+
+let pintarPendiente = false;
+function render() {
+  if (pintarPendiente) return;
+  pintarPendiente = true;
+  requestAnimationFrame(() => { pintarPendiente = false; pintar(); });
+}
+
+function pintar() {
+  const enCuenta = estado.vista === "cuenta";
+  $("#lista").hidden = $("#info").hidden = $("#progreso").hidden = enCuenta;
+  $("#cuenta").hidden = !enCuenta;
+  if (enCuenta) { pintarCuenta(); return; }
+  renderProgreso();
+  const { palabras, lista, relacionados } = resultados();
+  const enFav = estado.vista === "favoritos";
+  const total = Object.keys(canales).length;
+  $("#encabezado").textContent = enFav ? "★ Favoritos" : "⚡ Superbuscador";
+
+  if (!enFav && !palabras.length) {
+    $("#info").textContent = `${total.toLocaleString("es")} canales guardados en tu celular`;
+    $("#lista").innerHTML = `<div class="vacio">Escribe un tema y toca <b>Buscar</b>.<br>
+      Busco en Telegram al momento y todo lo que encuentre se queda guardado aquí.</div>`;
+    return;
+  }
+  $("#info").textContent = `${lista.length.toLocaleString("es")} ${enFav ? "favoritos" : "resultados"}` +
+    (relacionados.size ? ` (${relacionados.size.toLocaleString("es")} relacionados)` : "");
+  if (!lista.length) {
+    $("#lista").innerHTML = `<div class="vacio">${enFav
+      ? "Aún no tienes favoritos.<br>Toca ☆ en un canal para guardarlo."
+      : vivo ? "Buscando en Telegram…" : "Sin resultados todavía.<br>Toca <b>Buscar</b> para buscar en Telegram."}</div>`;
+    return;
+  }
+  const visibles = lista.slice(0, estado.mostrar);
+  $("#lista").innerHTML = visibles.map(c => tarjeta(c, palabras, relacionados.has(c.u.toLowerCase()))).join("") +
+    (lista.length > visibles.length ? `<button class="mas" id="mas">Ver más (${lista.length - visibles.length})</button>` : "");
+}
+
+/* ======================================================================
+   Conexión con Telegram
+   ====================================================================== */
+function crearCliente() {
+  const { TelegramClient, StringSession } = GramJS;
+  const apiId = parseInt(ajustes.leer("api_id") || "0", 10), apiHash = ajustes.leer("api_hash") || "";
+  cliente = new TelegramClient(new StringSession(ajustes.leer("sesion") || ""), apiId, apiHash, {
+    useWSS: true, connectionRetries: 5, floodSleepThreshold: 15,
+    deviceModel: "Superbuscador", systemVersion: "Web", appVersion: "2.0",
+  });
+  try { cliente.setLogLevel("error"); } catch (e) {}
+  return cliente;
+}
+
+async function conectar() {
+  if (!ajustes.leer("sesion")) return false;
+  try {
+    crearCliente();
+    await cliente.connect();
+    conectado = await cliente.checkAuthorization();
+    if (conectado) { try { yo = await cliente.getMe(); } catch (e) {} }
+    return conectado;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+
+function esperaTelegram(e) {
+  const s = e && (e.seconds || (String(e.errorMessage || e.message).match(/FLOOD_WAIT_(\d+)/) || [])[1]);
+  return s ? parseInt(s, 10) : 0;
+}
+
+/* ======================================================================
+   Búsqueda en vivo
+   ====================================================================== */
+function usuariosEnMensaje(m, encontrados) {
+  const textos = [m.message || ""];
+  for (const e of m.entities || []) if (e.className === "MessageEntityTextUrl" && e.url) textos.push(e.url);
+  if (m.replyMarkup && m.replyMarkup.className === "ReplyInlineMarkup")
+    for (const fila of m.replyMarkup.rows || []) for (const b of fila.buttons || []) if (b.url) textos.push(b.url);
+  const t = textos.join("\n");
+  for (const x of t.matchAll(/(?:t\.me|telegram\.me|telegram\.dog)\/(?:s\/)?([A-Za-z][A-Za-z0-9_]{3,31})\b/gi)) encontrados.add(x[1]);
+  for (const x of (m.message || "").matchAll(/(?<![\w@\/])@([A-Za-z][A-Za-z0-9_]{3,31})\b/g)) encontrados.add(x[1]);
+}
+
+async function buscarEnVivo(q) {
+  const palabras = palabrasDe(q);
+  if (!palabras.length) return;
+  if (vivo) vivo.cancelado = true;
+  renderProgreso.aviso = "";
+  if (!conectado) {
+    renderProgreso.aviso = navigator.onLine === false
+      ? "Sin internet: te muestro lo que ya tenías guardado."
+      : "Inicia sesión en la pestaña <b>👤 Cuenta</b> para buscar en Telegram. Mientras, te muestro lo guardado.";
+    render(); return;
+  }
+  const { Api, bigInt } = GramJS;
+  const yoMismo = { cancelado: false, fase: "Buscando en Telegram", nuevos: 0, avance: 0, inicio: Date.now() };
+  vivo = yoMismo;
+  recienNuevos = new Set();
+  const sigue = () => !yoMismo.cancelado && Date.now() - yoMismo.inicio < TIEMPO_MAX;
+  const tema = claveTema(palabras);
+  const coincide = k => { const c = canales[k]; return c && puntuar(c, palabras) >= 0; };
+  const anotar = n => { if (n) { yoMismo.nuevos += n; render(); } };
+  const guardarChats = chats => anotar((chats || []).filter(ch => registrar(ch, tema)).length);
+  const base = q.trim();
+  let nota = "";
+
+  try {
+    // 1) Muchas búsquedas en Telegram (los primeros resultados salen en 1-3 s)
+    const unaPalabra = !/\s/.test(base);
+    const variantes = [...new Set([
+      ...SUFIJOS.map(s => (base + " " + s).trim()),
+      ...PREFIJOS.map(p => p + " " + base),
+      ...LETRAS.map(l => unaPalabra ? base + l : base + " " + l),   // truco: "tradinga", "tradingb"…
+    ])];
+    let fallos = 0;
+    for (let i = 0; i < variantes.length && sigue(); i++) {
+      yoMismo.fase = `Buscando «${variantes[i]}»`; yoMismo.avance = (i + 1) / variantes.length * 0.5; render();
+      try {
+        const r = await cliente.invoke(new Api.contacts.Search({ q: variantes[i], limit: 100 }));
+        guardarChats(r.chats);
+        fallos = 0;
+      } catch (e) {
+        const s = esperaTelegram(e);
+        if (s > 15) { nota = `Telegram limitó las búsquedas por ${Math.ceil(s / 60)} min, así que seguí revisando canales.`; break; }
+        if (++fallos >= 3) throw e;
+      }
+      await esperar(300);
+    }
+
+    // 2) Bola de nieve: entra a los mejores canales y saca los que reenvían o recomiendan
+    const pendientesU = new Set();
+    const explorados = new Set();
+    // Primero los que tienen la palabra en el nombre; luego los que Telegram relacionó con el tema.
+    const prioridad = k => (coincide(k) ? 1e9 : 0) + (canales[k].m || 0);
+    const semillas = () => Object.keys(canales)
+      .filter(k => !explorados.has(k) && (coincide(k) || (canales[k].r && canales[k].r[tema])))
+      .sort((a, b) => prioridad(b) - prioridad(a));
+    for (let n = 0; n < MAX_SEMILLAS && sigue(); n++) {
+      const k = semillas()[0];
+      if (!k) break;
+      explorados.add(k);
+      const c = canales[k];
+      // Si ya se revisó hace poco, reutiliza lo que se encontró ahí (sin gastar consultas).
+      if (Date.now() - (c.x || 0) < 3 * 864e5 && Array.isArray(c.v)) {
+        for (const otro of c.v) relacionar(otro, tema);
+        continue;
+      }
+      if (!entidades.has(k)) continue;
+      yoMismo.fase = `Revisando @${c.u}`; yoMismo.avance = 0.5 + n / MAX_SEMILLAS * 0.3; render();
+      try {
+        const h = await cliente.invoke(new Api.messages.GetHistory({
+          peer: entidades.get(k), limit: 100, offsetId: 0, offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: bigInt(0),
+        }));
+        guardarChats(h.chats);
+        c.v = (h.chats || []).map(usuarioDe).filter(Boolean).map(x => x.toLowerCase()).filter(x => x !== k).slice(0, 60);
+        for (const m of h.messages || []) usuariosEnMensaje(m, pendientesU);
+        c.x = Date.now(); guardarPronto();
+      } catch (e) { if (esperaTelegram(e) > 15) throw e; }
+      await esperar(350);
+    }
+
+    // 3) Revisa algunas @menciones que contengan lo que buscas
+    const candidatos = [...pendientesU].filter(u => !NO_SON_USUARIOS.has(u.toLowerCase()) && !/bot$/i.test(u)
+      && !canales[u.toLowerCase()] && palabras.some(p => normalizar(u).includes(p))).slice(0, MAX_RESOLVER);
+    for (let i = 0; i < candidatos.length && sigue(); i++) {
+      yoMismo.fase = `Revisando @${candidatos[i]}`; yoMismo.avance = 0.8 + i / candidatos.length * 0.1; render();
+      try {
+        const r = await cliente.invoke(new Api.contacts.ResolveUsername({ username: candidatos[i] }));
+        guardarChats(r.chats);
+      } catch (e) { if (esperaTelegram(e) > 15) throw e; }
+      await esperar(600);
+    }
+
+    // 4) Completa descripción y miembros de los mejores resultados
+    const sinDatos = resultados().lista.filter(c => !c.d && entidades.has(c.u.toLowerCase())).slice(0, MAX_DESCRIPCIONES);
+    for (let i = 0; i < sinDatos.length && sigue(); i++) {
+      const k = sinDatos[i].u.toLowerCase();
+      yoMismo.fase = "Completando descripciones"; yoMismo.avance = 0.9 + i / sinDatos.length * 0.1; render();
+      try {
+        const f = await cliente.invoke(new Api.channels.GetFullChannel({ channel: entidades.get(k) }));
+        canales[k].d = (f.fullChat.about || " ").replace(/\s+/g, " ").trim().slice(0, 300) || " ";
+        if (f.fullChat.participantsCount) canales[k].m = f.fullChat.participantsCount;
+        guardarPronto(); render();
+      } catch (e) { if (esperaTelegram(e) > 15) throw e; }
+      await esperar(300);
+    }
+  } catch (e) {
+    const s = esperaTelegram(e);
+    renderProgreso.aviso = s
+      ? `Telegram pide esperar ${Math.ceil(s / 60)} min antes de seguir buscando. Te muestro lo que encontré.`
+      : `Se interrumpió la búsqueda (${escapar(e.errorMessage || e.message || e)}). Te muestro lo que encontré.`;
+    console.error(e);
+  }
+  if (vivo === yoMismo) {
+    if (!renderProgreso.aviso && !yoMismo.cancelado) {
+      const total = resultados().lista.length;
+      renderProgreso.aviso = `✅ Listo: <b>${total}</b> canales para «${escapar(base)}»` +
+        (yoMismo.nuevos ? ` (${yoMismo.nuevos} nuevos).` : ".") + (nota ? "<br>" + nota : "");
+    }
+    vivo = null;
+    almacen.guardar("canales", canales);
+    render();
+  }
+}
+
+/* ======================================================================
+   Cuenta e inicio de sesión
+   ====================================================================== */
+let respuestaLogin = null, enLogin = false;
+function pedir(paso, titulo, texto, campos, boton = "Continuar") {
+  $("#cuenta").innerHTML = `<form class="panel" id="formLogin" autocomplete="off">
+      <div class="paso">${paso}</div><h2>${titulo}</h2><p>${texto}</p>
+      ${campos.map(c => `<label>${c.etiqueta}</label>
+        <input name="${c.nombre}" type="${c.tipo || "text"}" inputmode="${c.modo || "text"}"
+          value="${escapar(c.valor || "")}" placeholder="${escapar(c.ejemplo || "")}" required>`).join("")}
+      <div class="error" id="errorLogin"></div>
+      <button class="boton" type="submit">${boton}</button>
+      <button class="boton gris" type="button" id="cancelarLogin">Cancelar</button>
+    </form>`;
+  const primero = $("#formLogin input"); if (primero) setTimeout(() => primero.focus(), 50);
+  return new Promise((ok, mal) => { respuestaLogin = { ok, mal }; });
+}
+
+function mostrarErrorLogin(texto) { const e = $("#errorLogin"); if (e) e.textContent = texto; }
+
+const ERRORES = {
+  PHONE_NUMBER_INVALID: "El número no es válido. Escríbelo con +52 y sin espacios.",
+  PHONE_CODE_INVALID: "El código no es correcto. Revisa el mensaje de Telegram.",
+  PHONE_CODE_EXPIRED: "El código caducó. Cancela y vuelve a empezar.",
+  PASSWORD_HASH_INVALID: "La contraseña no es correcta.",
+  API_ID_INVALID: "El API_ID o el API_HASH no son correctos.",
+};
+
+async function iniciarSesion() {
+  if (enLogin) return;
+  enLogin = true;
+  try {
+    const d = await pedir("PASO 1 DE 3", "Tus claves de Telegram",
+      "Son las que sacaste en <b>my.telegram.org</b> (API development tools). Solo se piden una vez.",
+      [{ nombre: "api_id", etiqueta: "App api_id", modo: "numeric", valor: ajustes.leer("api_id"), ejemplo: "1234567" },
+       { nombre: "api_hash", etiqueta: "App api_hash", valor: ajustes.leer("api_hash"), ejemplo: "0123456789abcdef…" }]);
+    ajustes.guardar("api_id", d.api_id.trim()); ajustes.guardar("api_hash", d.api_hash.trim());
+    ajustes.guardar("sesion", null);
+    crearCliente();
+    await cliente.connect();
+    await cliente.start({
+      phoneNumber: async () => (await pedir("PASO 2 DE 3", "Tu número de Telegram",
+        "Con lada y sin espacios. Telegram te enviará un código.",
+        [{ nombre: "tel", etiqueta: "Número", tipo: "tel", modo: "tel", ejemplo: "+525512345678" }])).tel.replace(/\s/g, ""),
+      phoneCode: async () => (await pedir("PASO 3 DE 3", "Código de Telegram",
+        "Abre la app de <b>Telegram</b>: te llegó un mensaje con un código de 5 números.",
+        [{ nombre: "codigo", etiqueta: "Código", modo: "numeric", ejemplo: "12345" }], "Entrar")).codigo.replace(/\D/g, ""),
+      password: async pista => (await pedir("VERIFICACIÓN EN DOS PASOS", "Tu contraseña de Telegram",
+        "Tienes activada la verificación en dos pasos." + (pista ? ` Pista: <b>${escapar(pista)}</b>` : ""),
+        [{ nombre: "clave", etiqueta: "Contraseña", tipo: "password" }], "Entrar")).clave,
+      onError: async e => {
+        if (e && e.cancelado) return true;
+        const codigo = e && (e.errorMessage || "");
+        setTimeout(() => mostrarErrorLogin(ERRORES[codigo] || `Error: ${codigo || e.message || e}`), 60);
+        return codigo === "API_ID_INVALID" || codigo === "PHONE_CODE_EXPIRED";
+      },
+    });
+    ajustes.guardar("sesion", cliente.session.save());
+    conectado = true;
+    try { yo = await cliente.getMe(); } catch (e) {}
+    renderProgreso.aviso = "✅ Sesión iniciada. Ya puedes buscar.";
+    enLogin = false;
+    cambiarVista("buscar");
+  } catch (e) {
+    enLogin = false; respuestaLogin = null;
+    if (!(e && (e.cancelado || /AUTH_USER_CANCEL/.test(e.message || "")))) {
+      console.error(e);
+      renderProgreso.aviso = `No se pudo iniciar sesión: ${escapar(ERRORES[e?.errorMessage] || e?.errorMessage || e?.message || e)}`;
+    }
+    try { await cliente?.disconnect(); } catch (_) {}
+    conectado = false;
+    pintarCuenta();
+  }
+}
+
+function pintarCuenta() {
+  if (enLogin) return;   // hay un inicio de sesión en curso
+  const total = Object.keys(canales).length;
+  const nombre = yo ? [yo.firstName, yo.lastName].filter(Boolean).join(" ") + (yo.username ? ` (@${yo.username})` : "") : "";
+  $("#cuenta").innerHTML = conectado ? `
+    <div class="panel"><h2>👤 Conectado</h2>
+      <p>Sesión iniciada${nombre ? " como <b>" + escapar(nombre) + "</b>" : ""}. Las búsquedas se hacen directo en Telegram desde este celular.</p>
+      <p>Canales guardados: <b>${total.toLocaleString("es")}</b></p>
+      <button class="boton rojo" id="salir">Cerrar sesión</button>
+    </div>` : `
+    <div class="panel"><h2>Conecta tu Telegram</h2>
+      <p>Para buscar canales al instante, la app entra a Telegram con tu cuenta, desde tu propio celular.
+      Tu sesión se guarda <b>solo en este celular</b>; no se envía a ningún servidor.</p>
+      <p>Necesitas tu <b>api_id</b> y <b>api_hash</b> de my.telegram.org.</p>
+      <button class="boton" id="entrar">Iniciar sesión</button>
+    </div>`;
+  if (total) $("#cuenta").innerHTML += `<div class="panel"><h2>Datos</h2>
+      <p>${total.toLocaleString("es")} canales guardados en este celular.</p>
+      <button class="boton gris" id="borrarDatos">Borrar canales guardados</button></div>`;
+}
+
+/* ======================================================================
+   Eventos
+   ====================================================================== */
+function cambiarVista(v) {
+  estado.vista = v; estado.mostrar = POR_PAGINA;
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("activo", x.dataset.vista === v));
+  $("#filtros").hidden = v === "cuenta";
+  $("#formBusqueda").hidden = v === "cuenta";
+  render(); scrollTo(0, 0);
+}
+
+let espera;
+$("#q").addEventListener("input", e => {
+  clearTimeout(espera);
+  $("#borrar").hidden = !e.target.value;
+  espera = setTimeout(() => { estado.q = e.target.value; estado.mostrar = POR_PAGINA; render(); }, 120);
+});
+$("#formBusqueda").addEventListener("submit", e => {
+  e.preventDefault();
+  estado.q = $("#q").value; estado.mostrar = POR_PAGINA;
+  $("#q").blur();
+  if (estado.vista !== "buscar") cambiarVista("buscar");
+  buscarEnVivo(estado.q);
+  render(); scrollTo(0, 0);
+});
+$("#borrar").onclick = () => { $("#q").value = ""; $("#borrar").hidden = true; estado.q = ""; render(); $("#q").focus(); };
+
+$("#filtros").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  if (b.dataset.tipo) {
+    estado.tipo = b.dataset.tipo;
+    document.querySelectorAll("[data-tipo]").forEach(x => x.classList.toggle("activo", x === b));
+  } else {
+    const min = +b.dataset.min;
+    estado.min = estado.min === min ? 0 : min;
+    document.querySelectorAll("[data-min]").forEach(x => x.classList.toggle("activo", +x.dataset.min === estado.min));
+  }
+  estado.mostrar = POR_PAGINA; render();
+});
+
+document.addEventListener("click", e => {
+  const id = e.target.id;
+  if (id === "mas") { estado.mostrar += POR_PAGINA; render(); return; }
+  if (id === "detener" && vivo) { vivo.cancelado = true; vivo = null; renderProgreso.aviso = "Búsqueda detenida."; render(); return; }
+  if (id === "entrar") { iniciarSesion(); return; }
+  if (id === "cancelarLogin" && respuestaLogin) {
+    const r = respuestaLogin; respuestaLogin = null; r.mal({ cancelado: true }); return;
+  }
+  if (id === "salir") {
+    if (!confirmarSalir()) return;
+    (async () => {
+      try { await cliente.invoke(new GramJS.Api.auth.LogOut()); } catch (_) {}
+      try { await cliente.disconnect(); } catch (_) {}
+      ajustes.guardar("sesion", null); conectado = false; yo = null; pintarCuenta();
+    })();
+    return;
+  }
+  if (id === "borrarDatos") {
+    if (e.target.dataset.seguro) { canales = {}; almacen.guardar("canales", {}); e.target.textContent = "Borrado ✓"; delete e.target.dataset.seguro; return; }
+    e.target.dataset.seguro = "1"; e.target.textContent = "Toca otra vez para confirmar"; return;
+  }
+  const f = e.target.closest(".fav");
+  if (f) {
+    const k = f.dataset.u;
+    favoritos.has(k) ? favoritos.delete(k) : favoritos.add(k);
+    ajustes.guardar("favoritos", JSON.stringify([...favoritos]));
+    if (estado.vista === "favoritos") render();
+    else { f.classList.toggle("si"); f.textContent = favoritos.has(k) ? "★" : "☆"; }
+  }
+});
+let salirSeguro = 0;
+function confirmarSalir() {
+  const b = $("#salir");
+  if (Date.now() - salirSeguro < 4000) return true;
+  salirSeguro = Date.now(); if (b) b.textContent = "Toca otra vez para cerrar sesión";
+  return false;
+}
+
+document.addEventListener("submit", e => {
+  if (e.target.id !== "formLogin") return;
+  e.preventDefault();
+  const datos = Object.fromEntries(new FormData(e.target));
+  const r = respuestaLogin; respuestaLogin = null;
+  if (r) { $("#formLogin button[type=submit]").disabled = true; r.ok(datos); }
+});
+
+$("#nav").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (b) cambiarVista(b.dataset.vista);
+});
+
+/* ======================================================================
+   Arranque
+   ====================================================================== */
+(async () => {
+  canales = (await almacen.leer("canales")) || {};
+  render();
+  // Si ya existe la lista que armaba GitHub, la sumamos (sin borrar lo que ya hay).
+  fetch("canales.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d || !Array.isArray(d.canales)) return;
+    let n = 0;
+    for (const c of d.canales) {
+      const k = String(c.u || "").toLowerCase(); if (!k) continue;
+      if (!canales[k]) { canales[k] = { u: c.u, t: c.t, d: c.d || "", m: c.m || 0, g: c.g ? 1 : 0, x: 0 }; n++; }
+      else if (!canales[k].d && c.d) canales[k].d = c.d;
+    }
+    if (n) { guardarPronto(); render(); }
+  }).catch(() => {});
+
+  if (typeof GramJS === "undefined") {
+    renderProgreso.aviso = "No se pudo cargar el módulo de Telegram (gram.js). Revisa tu conexión.";
+    render(); return;
+  }
+  if (await conectar()) render();
+  else if (!ajustes.leer("sesion")) { renderProgreso.aviso = "👋 Para empezar, ve a <b>👤 Cuenta</b> e inicia sesión en Telegram."; render(); }
+  else { renderProgreso.aviso = "No pude conectar con Telegram. Puedes buscar en lo que ya está guardado."; render(); }
+})();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
