@@ -129,11 +129,17 @@
 /* ======================================================================
    Configuración
    ====================================================================== */
-const SUFIJOS = ["", "curso", "cursos", "español", "gratis", "pdf", "tutoriales", "grupo", "canal", "mexico", "libros"];
-const MAX_SEMILLAS = 15;          // canales a explorar por búsqueda (bola de nieve)
-const MAX_RESOLVER = 8;           // @menciones a revisar por búsqueda (Telegram limita esto)
+// Cada tema se busca con muchas variantes: Telegram da pocos resultados por búsqueda,
+// pero cada variante devuelve canales distintos.
+const SUFIJOS = ["", "español", "curso", "cursos", "gratis", "vip", "grupo", "canal", "mexico", "latam",
+  "pdf", "tutoriales", "libros", "comunidad", "noticias", "oficial", "academia", "pro", "2026",
+  "free", "group", "channel", "signals", "community", "news", "course", "academy"];
+const PREFIJOS = ["curso de", "grupo de", "canal de", "aprende", "club", "mundo"];
+const LETRAS = "abcdefghijklmnopqrstuvwxyz".split("");
+const MAX_SEMILLAS = 30;          // canales a explorar por búsqueda (bola de nieve)
+const MAX_RESOLVER = 10;          // @menciones a revisar por búsqueda (Telegram limita esto)
 const MAX_DESCRIPCIONES = 25;     // descripciones a completar por búsqueda
-const TIEMPO_MAX = 120000;        // la búsqueda en vivo se detiene sola a los 2 minutos
+const TIEMPO_MAX = 180000;        // la búsqueda en vivo se detiene sola a los 3 minutos
 const POR_PAGINA = 30;
 const COLORES = ["#e17076", "#7bc862", "#e5a64e", "#65aadd", "#a695e7", "#ee7aae", "#6ec9cb", "#faa774"];
 const NO_SON_USUARIOS = new Set(["joinchat", "addstickers", "addemoji", "share", "proxy", "socks", "setlanguage",
@@ -245,8 +251,19 @@ function usuarioDe(chat) {
   return activo ? activo.username : null;
 }
 
+const claveTema = palabras => palabras.join(" ");
+
+// Anota que el canal k está relacionado con un tema (lo encontró Telegram o un canal del tema).
+function relacionar(k, tema) {
+  const c = canales[k]; if (!c || !tema) return;
+  c.r = c.r || {};
+  c.r[tema] = (c.r[tema] || 0) + 1;
+  const temas = Object.keys(c.r);
+  if (temas.length > 20) delete c.r[temas[0]];
+}
+
 // Recibe un chat de Telegram; si es canal/grupo público lo guarda. Devuelve true si es nuevo.
-function registrar(chat) {
+function registrar(chat, tema) {
   if (!chat || chat.className !== "Channel") return false;
   const u = usuarioDe(chat);
   if (!u) return false;
@@ -259,8 +276,11 @@ function registrar(chat) {
     m: chat.participantsCount ?? previo?.m ?? 0,
     g: chat.megagroup ? 1 : 0,
     x: previo?.x || 0,
+    r: previo?.r,
+    v: previo?.v,
   };
   canales[k] = nuevo;
+  relacionar(k, tema);
   guardarPronto();
   if (!previo) { recienNuevos.add(k); return true; }
   return false;
@@ -274,14 +294,22 @@ function resultados() {
   let lista = Object.values(canales);
   if (estado.vista === "favoritos") lista = lista.filter(c => favoritos.has(c.u.toLowerCase()));
   lista = lista.filter(c => (estado.tipo === "todos" || (estado.tipo === "grupo") === !!c.g) && (c.m || 0) >= estado.min);
-  if (!palabras.length) return { palabras, lista: estado.vista === "favoritos" ? lista : [] };
-  const puntuados = [];
-  for (const c of lista) { const s = puntuar(c, palabras); if (s >= 0) puntuados.push([s, c]); }
+  const relacionados = new Set();
+  if (!palabras.length) return { palabras, relacionados, lista: estado.vista === "favoritos" ? lista : [] };
+  const tema = claveTema(palabras);
+  const puntuados = [], extra = [];
+  for (const c of lista) {
+    const s = puntuar(c, palabras);
+    if (s >= 0) puntuados.push([s, c]);
+    else if (c.r && c.r[tema]) extra.push([c.r[tema] * 2 + Math.log10((c.m || 0) + 10), c]);
+  }
   puntuados.sort((a, b) => b[0] - a[0]);
-  return { palabras, lista: puntuados.map(x => x[1]) };
+  extra.sort((a, b) => b[0] - a[0]);
+  for (const [, c] of extra) relacionados.add(c.u.toLowerCase());
+  return { palabras, relacionados, lista: puntuados.map(x => x[1]).concat(extra.map(x => x[1])) };
 }
 
-function tarjeta(c, palabras) {
+function tarjeta(c, palabras, relacionado) {
   const k = c.u.toLowerCase();
   const color = COLORES[[...k].reduce((a, ch) => a + ch.charCodeAt(0), 0) % COLORES.length];
   const inicial = escapar(((c.t || c.u).match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase());
@@ -293,7 +321,7 @@ function tarjeta(c, palabras) {
       <div class="avatar" style="background:${color}">${inicial}</div>
       <div class="cuerpo">
         <div class="titulo">${resaltar(c.t, palabras)}</div>
-        <div class="meta">${c.g ? "👥 Grupo" : "📢 Canal"}${c.m ? " · " + miembros(c.m) + " miembros" : ""} · @${escapar(c.u)}</div>
+        <div class="meta">${relacionado ? "🔗 Relacionado · " : ""}${c.g ? "👥 Grupo" : "📢 Canal"}${c.m ? " · " + miembros(c.m) + " miembros" : ""} · @${escapar(c.u)}</div>
       </div>
     </div>
     ${c.d && c.d.trim() ? `<div class="desc">${resaltar(c.d.trim(), palabras)}</div>` : ""}
@@ -327,7 +355,7 @@ function pintar() {
   $("#cuenta").hidden = !enCuenta;
   if (enCuenta) { pintarCuenta(); return; }
   renderProgreso();
-  const { palabras, lista } = resultados();
+  const { palabras, lista, relacionados } = resultados();
   const enFav = estado.vista === "favoritos";
   const total = Object.keys(canales).length;
   $("#encabezado").textContent = enFav ? "★ Favoritos" : "⚡ Superbuscador";
@@ -338,7 +366,8 @@ function pintar() {
       Busco en Telegram al momento y todo lo que encuentre se queda guardado aquí.</div>`;
     return;
   }
-  $("#info").textContent = `${lista.length.toLocaleString("es")} ${enFav ? "favoritos" : "resultados"}`;
+  $("#info").textContent = `${lista.length.toLocaleString("es")} ${enFav ? "favoritos" : "resultados"}` +
+    (relacionados.size ? ` (${relacionados.size.toLocaleString("es")} relacionados)` : "");
   if (!lista.length) {
     $("#lista").innerHTML = `<div class="vacio">${enFav
       ? "Aún no tienes favoritos.<br>Toca ☆ en un canal para guardarlo."
@@ -346,7 +375,7 @@ function pintar() {
     return;
   }
   const visibles = lista.slice(0, estado.mostrar);
-  $("#lista").innerHTML = visibles.map(c => tarjeta(c, palabras)).join("") +
+  $("#lista").innerHTML = visibles.map(c => tarjeta(c, palabras, relacionados.has(c.u.toLowerCase()))).join("") +
     (lista.length > visibles.length ? `<button class="mas" id="mas">Ver más (${lista.length - visibles.length})</button>` : "");
 }
 
@@ -412,38 +441,64 @@ async function buscarEnVivo(q) {
   vivo = yoMismo;
   recienNuevos = new Set();
   const sigue = () => !yoMismo.cancelado && Date.now() - yoMismo.inicio < TIEMPO_MAX;
+  const tema = claveTema(palabras);
   const coincide = k => { const c = canales[k]; return c && puntuar(c, palabras) >= 0; };
   const anotar = n => { if (n) { yoMismo.nuevos += n; render(); } };
+  const guardarChats = chats => anotar((chats || []).filter(ch => registrar(ch, tema)).length);
   const base = q.trim();
+  let nota = "";
 
   try {
     // 1) Muchas búsquedas en Telegram (los primeros resultados salen en 1-3 s)
-    const variantes = [...new Set(SUFIJOS.map(s => (base + " " + s).trim()))];
+    const unaPalabra = !/\s/.test(base);
+    const variantes = [...new Set([
+      ...SUFIJOS.map(s => (base + " " + s).trim()),
+      ...PREFIJOS.map(p => p + " " + base),
+      ...LETRAS.map(l => unaPalabra ? base + l : base + " " + l),   // truco: "tradinga", "tradingb"…
+    ])];
+    let fallos = 0;
     for (let i = 0; i < variantes.length && sigue(); i++) {
-      yoMismo.fase = `Buscando «${variantes[i]}»`; yoMismo.avance = (i + 1) / variantes.length * 0.45; render();
-      const r = await cliente.invoke(new Api.contacts.Search({ q: variantes[i], limit: 100 }));
-      anotar((r.chats || []).filter(registrar).length);
-      await esperar(250);
+      yoMismo.fase = `Buscando «${variantes[i]}»`; yoMismo.avance = (i + 1) / variantes.length * 0.5; render();
+      try {
+        const r = await cliente.invoke(new Api.contacts.Search({ q: variantes[i], limit: 100 }));
+        guardarChats(r.chats);
+        fallos = 0;
+      } catch (e) {
+        const s = esperaTelegram(e);
+        if (s > 15) { nota = `Telegram limitó las búsquedas por ${Math.ceil(s / 60)} min, así que seguí revisando canales.`; break; }
+        if (++fallos >= 3) throw e;
+      }
+      await esperar(300);
     }
 
     // 2) Bola de nieve: entra a los mejores canales y saca los que reenvían o recomiendan
     const pendientesU = new Set();
     const explorados = new Set();
+    // Primero los que tienen la palabra en el nombre; luego los que Telegram relacionó con el tema.
+    const prioridad = k => (coincide(k) ? 1e9 : 0) + (canales[k].m || 0);
     const semillas = () => Object.keys(canales)
-      .filter(k => coincide(k) && !explorados.has(k) && entidades.has(k) && Date.now() - (canales[k].x || 0) > 3 * 864e5)
-      .sort((a, b) => (canales[b].m || 0) - (canales[a].m || 0));
+      .filter(k => !explorados.has(k) && (coincide(k) || (canales[k].r && canales[k].r[tema])))
+      .sort((a, b) => prioridad(b) - prioridad(a));
     for (let n = 0; n < MAX_SEMILLAS && sigue(); n++) {
       const k = semillas()[0];
       if (!k) break;
       explorados.add(k);
-      yoMismo.fase = `Revisando @${canales[k].u}`; yoMismo.avance = 0.45 + n / MAX_SEMILLAS * 0.35; render();
+      const c = canales[k];
+      // Si ya se revisó hace poco, reutiliza lo que se encontró ahí (sin gastar consultas).
+      if (Date.now() - (c.x || 0) < 3 * 864e5 && Array.isArray(c.v)) {
+        for (const otro of c.v) relacionar(otro, tema);
+        continue;
+      }
+      if (!entidades.has(k)) continue;
+      yoMismo.fase = `Revisando @${c.u}`; yoMismo.avance = 0.5 + n / MAX_SEMILLAS * 0.3; render();
       try {
         const h = await cliente.invoke(new Api.messages.GetHistory({
           peer: entidades.get(k), limit: 100, offsetId: 0, offsetDate: 0, addOffset: 0, maxId: 0, minId: 0, hash: bigInt(0),
         }));
-        anotar((h.chats || []).filter(registrar).length);
+        guardarChats(h.chats);
+        c.v = (h.chats || []).map(usuarioDe).filter(Boolean).map(x => x.toLowerCase()).filter(x => x !== k).slice(0, 60);
         for (const m of h.messages || []) usuariosEnMensaje(m, pendientesU);
-        canales[k].x = Date.now(); guardarPronto();
+        c.x = Date.now(); guardarPronto();
       } catch (e) { if (esperaTelegram(e) > 15) throw e; }
       await esperar(350);
     }
@@ -455,7 +510,7 @@ async function buscarEnVivo(q) {
       yoMismo.fase = `Revisando @${candidatos[i]}`; yoMismo.avance = 0.8 + i / candidatos.length * 0.1; render();
       try {
         const r = await cliente.invoke(new Api.contacts.ResolveUsername({ username: candidatos[i] }));
-        anotar((r.chats || []).filter(registrar).length);
+        guardarChats(r.chats);
       } catch (e) { if (esperaTelegram(e) > 15) throw e; }
       await esperar(600);
     }
@@ -481,10 +536,11 @@ async function buscarEnVivo(q) {
     console.error(e);
   }
   if (vivo === yoMismo) {
-    if (!renderProgreso.aviso && !yoMismo.cancelado)
-      renderProgreso.aviso = yoMismo.nuevos
-        ? `✅ Listo: encontré <b>${yoMismo.nuevos}</b> canales nuevos.`
-        : "✅ Listo. No encontré canales nuevos; ya tenías todo lo de este tema.";
+    if (!renderProgreso.aviso && !yoMismo.cancelado) {
+      const total = resultados().lista.length;
+      renderProgreso.aviso = `✅ Listo: <b>${total}</b> canales para «${escapar(base)}»` +
+        (yoMismo.nuevos ? ` (${yoMismo.nuevos} nuevos).` : ".") + (nota ? "<br>" + nota : "");
+    }
     vivo = null;
     almacen.guardar("canales", canales);
     render();
