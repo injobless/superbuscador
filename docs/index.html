@@ -34,6 +34,32 @@
   .modos button.activo { background: #fff; color: var(--azul); font-weight: 600; }
   .aviso .otra { display: inline-block; margin-top: 8px; border: 0; background: var(--azul); color: #fff;
                  border-radius: 9px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
+  .plan { background: var(--tarjeta); border: 1.5px solid var(--azul); border-radius: 14px; padding: 12px 14px;
+          margin-bottom: 10px; font-size: 14px; line-height: 1.45; }
+  .plan h3 { margin: 0 0 6px; font-size: 16px; }
+  .plan ul { margin: 6px 0 8px; padding-left: 18px; }
+  .plan .alerta { color: var(--rojo); font-weight: 600; margin-bottom: 6px; }
+  .plan .enviar { display: block; text-align: center; background: var(--azul); color: #fff; text-decoration: none;
+                  border-radius: 10px; padding: 11px; font-weight: 600; font-size: 15px; margin-top: 8px; }
+  .plan .nota { color: var(--suave); font-size: 13px; margin-top: 6px; }
+  .tema { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borde); }
+  .tema:first-of-type { border-top: 0; }
+  .tema .nom { flex: 1; min-width: 0; }
+  .tema .nom b { display: block; font-size: 15px; }
+  .tema .nom span { color: var(--suave); font-size: 13px; }
+  .tema button { border: 1px solid var(--borde); background: none; color: var(--azul); border-radius: 9px;
+                 padding: 7px 10px; font-size: 13px; font-weight: 600; flex: none; }
+  .gh { border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; line-height: 1.45;
+        background: var(--tarjeta); border: 1px solid var(--borde); }
+  .gh.corriendo { border: 1.5px solid #e5a64e; }
+  .gh.error { border: 1.5px solid var(--rojo); }
+  .gh b.t { display: block; font-size: 16px; margin-bottom: 2px; }
+  .gh a { color: var(--azul); font-weight: 600; }
+  .gh .barra { margin-top: 8px; }
+  .gh .barra i { background: #e5a64e; }
+  .cupo { display: flex; gap: 6px; margin: 8px 0 4px; }
+  .cupo i { flex: 1; height: 8px; border-radius: 4px; background: var(--borde); }
+  .cupo i.usado { background: var(--azul); }
   .filtros { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
   .chip { flex: none; border: 1px solid #ffffff80; background: none; color: #fff; border-radius: 20px;
           padding: 6px 13px; font-size: 14px; }
@@ -103,13 +129,14 @@
 <header id="cabecera">
   <h1 id="encabezado">⚡ Superbuscador</h1>
   <form class="caja" id="formBusqueda" autocomplete="off">
-    <input id="q" type="text" placeholder="¿Qué canales buscas?" enterkeyhint="search">
+    <input id="q" type="text" placeholder="Ej. recetas  (o varios: trading, inglés)" enterkeyhint="search">
     <button type="button" class="x" id="borrar" aria-label="Borrar" hidden>✕</button>
     <button type="submit" class="ir" id="ir">Buscar</button>
   </form>
   <div class="modos" id="modos">
     <button type="button" data-modo="rapida">⚡ Rápida<small>~20 segundos</small></button>
     <button type="button" data-modo="fondo">🔍 A fondo<small>~3 minutos</small></button>
+    <button type="button" data-modo="exhaustiva">🌊 Exhaustiva<small>horas · GitHub</small></button>
   </div>
   <div class="filtros" id="filtros">
     <button class="chip activo" data-tipo="todos">Todos</button>
@@ -124,6 +151,7 @@
   <div id="progreso"></div>
   <div class="info" id="info"></div>
   <div id="lista"></div>
+  <div id="mis" hidden></div>
   <div id="cuenta" hidden></div>
   <div id="login" hidden></div>
 </main>
@@ -131,6 +159,7 @@
 <nav id="nav">
   <button class="activo" data-vista="buscar"><b>⚡</b>Buscar</button>
   <button data-vista="favoritos"><b>★</b>Favoritos</button>
+  <button data-vista="mis"><b>🌊</b>Mis búsquedas</button>
   <button data-vista="cuenta"><b>👤</b>Cuenta</button>
 </nav>
 
@@ -204,7 +233,10 @@ let favoritos = new Set();
 let recienNuevos = new Set();
 const yaAnimados = new Set();
 let estado = { q: "", tipo: "todos", min: 0, vista: "buscar", mostrar: POR_PAGINA,
-               modo: ajustes.leer("modo") === "fondo" ? "fondo" : "rapida" };
+               modo: ["fondo", "exhaustiva"].includes(ajustes.leer("modo")) ? ajustes.leer("modo") : "rapida", plan: "" };
+let estadoGH = null;         // docs/estado.json: búsquedas exhaustivas en GitHub
+let enviados = [];           // temas enviados desde este celular que GitHub aún no confirma
+try { enviados = JSON.parse(ajustes.leer("enviados") || "[]"); } catch (e) {}
 let vivo = null;             // búsqueda en curso
 let cliente = null, conectado = false, yo = null;
 
@@ -215,6 +247,9 @@ try { favoritos = new Set(JSON.parse(ajustes.leer("favoritos") || "[]").map(x =>
    ====================================================================== */
 const normalizar = s => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[_\-]/g, " ");
 const palabrasDe = q => normalizar(q).split(/\s+/).filter(p => p.length > 1);
+// "trading, recetas; inglés" -> ["trading", "recetas", "inglés"]
+const temasDe = q => [...new Map(String(q || "").split(/[,;]+/).map(t => t.trim().replace(/\s+/g, " "))
+  .filter(t => palabrasDe(t).length).map(t => [normalizar(t), t])).values()].slice(0, 10);
 const escapar = s => String(s ?? "").replace(/[&<>"']/g, c =>
   ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const miembros = n => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
@@ -308,18 +343,26 @@ function resultados() {
   if (estado.vista === "favoritos") lista = lista.filter(c => favoritos.has(c.u.toLowerCase()));
   lista = lista.filter(c => (estado.tipo === "todos" || (estado.tipo === "grupo") === !!c.g) && (c.m || 0) >= estado.min);
   const relacionados = new Set();
-  if (!palabras.length) return { palabras, relacionados, lista: estado.vista === "favoritos" ? lista : [] };
-  const tema = claveTema(palabras);
-  const puntuados = [], extra = [];
-  for (const c of lista) {
-    const s = puntuar(c, palabras);
-    if (s >= 0) puntuados.push([s, c]);
-    else if (c.r && c.r[tema]) extra.push([c.r[tema] * 2 + Math.log10((c.m || 0) + 10), c]);
+  const temas = temasDe(estado.q);
+  if (!temas.length) return { palabras, relacionados, lista: estado.vista === "favoritos" ? lista : [] };
+  // Con varios temas se juntan los resultados de cada uno (sin repetir canales).
+  const mejor = new Map(), todas = [];
+  for (const t of temas) {
+    const pal = palabrasDe(t), tema = claveTema(pal);
+    todas.push(...pal);
+    for (const c of lista) {
+      const s = puntuar(c, pal);
+      let val, rel = false;
+      if (s >= 0) val = 1000 + s;
+      else if (c.r && c.r[tema]) { val = c.r[tema] * 2 + Math.log10((c.m || 0) + 10); rel = true; }
+      else continue;
+      const k = c.u.toLowerCase(), previo = mejor.get(k);
+      if (!previo || val > previo.val) mejor.set(k, { val, c, rel });
+    }
   }
-  puntuados.sort((a, b) => b[0] - a[0]);
-  extra.sort((a, b) => b[0] - a[0]);
-  for (const [, c] of extra) relacionados.add(c.u.toLowerCase());
-  return { palabras, relacionados, lista: puntuados.map(x => x[1]).concat(extra.map(x => x[1])) };
+  const orden = [...mejor.values()].sort((a, b) => b.val - a.val);
+  for (const o of orden) if (o.rel) relacionados.add(o.c.u.toLowerCase());
+  return { palabras: [...new Set(todas)], relacionados, lista: orden.map(o => o.c) };
 }
 
 function tarjeta(c, palabras, relacionado) {
@@ -347,9 +390,10 @@ function tarjeta(c, palabras, relacionado) {
 
 function renderProgreso() {
   const p = $("#progreso");
-  if (!vivo) { p.innerHTML = vivo === null && renderProgreso.aviso ? `<div class="aviso">${renderProgreso.aviso}</div>` : ""; return; }
+  const plan = estado.plan && estado.vista === "buscar" ? estado.plan : "";
+  if (!vivo) { p.innerHTML = plan + (renderProgreso.aviso ? `<div class="aviso">${renderProgreso.aviso}</div>` : ""); return; }
   const pct = Math.min(100, Math.round(vivo.avance * 100));
-  p.innerHTML = `<div class="progreso"><div class="giro"></div>
+  p.innerHTML = plan + `<div class="progreso"><div class="giro"></div>
     <div class="txt">${escapar(vivo.fase)} · <b>${vivo.nuevos}</b> nuevos
       <div class="barra"><i style="width:${pct}%"></i></div></div>
     <button id="detener">Detener</button></div>`;
@@ -363,10 +407,12 @@ function render() {
 }
 
 function pintar() {
-  const enCuenta = estado.vista === "cuenta";
-  $("#lista").hidden = $("#info").hidden = $("#progreso").hidden = enCuenta;
+  const enCuenta = estado.vista === "cuenta", enMis = estado.vista === "mis";
+  $("#lista").hidden = $("#info").hidden = $("#progreso").hidden = enCuenta || enMis;
   $("#cuenta").hidden = !enCuenta;
+  $("#mis").hidden = !enMis;
   if (enCuenta) { pintarCuenta(); return; }
+  if (enMis) { pintarMis(); return; }
   renderProgreso();
   const { palabras, lista, relacionados } = resultados();
   const enFav = estado.vista === "favoritos";
@@ -441,17 +487,17 @@ function usuariosEnMensaje(m, encontrados) {
 async function buscarEnVivo(q, modo = estado.modo) {
   const M = MODOS[modo] || MODOS.rapida;
   const palabras = palabrasDe(q);
-  if (!palabras.length) return;
+  if (!palabras.length) return null;
   if (vivo) vivo.cancelado = true;
   renderProgreso.aviso = "";
   if (!conectado) {
     renderProgreso.aviso = navigator.onLine === false
       ? "Sin internet: te muestro lo que ya tenías guardado."
       : "Inicia sesión en la pestaña <b>👤 Cuenta</b> para buscar en Telegram. Mientras, te muestro lo guardado.";
-    render(); return;
+    render(); return null;
   }
   const { Api, bigInt } = GramJS;
-  const yoMismo = { cancelado: false, fase: "Buscando en Telegram", nuevos: 0, avance: 0, inicio: Date.now() };
+  const yoMismo = { cancelado: false, fase: "Buscando en Telegram", tema: q.trim(), nuevos: 0, avance: 0, inicio: Date.now() };
   vivo = yoMismo;
   recienNuevos = new Set();
   const sigue = () => !yoMismo.cancelado && Date.now() - yoMismo.inicio < M.tiempo;
@@ -554,12 +600,210 @@ async function buscarEnVivo(q, modo = estado.modo) {
       const total = resultados().lista.length;
       renderProgreso.aviso = `✅ Listo: <b>${total}</b> canales para «${escapar(base)}»` +
         (yoMismo.nuevos ? ` (${yoMismo.nuevos} nuevos).` : ".") + (nota ? "<br>" + nota : "") +
-        (modo === "rapida" ? `<br><button class="otra" id="aFondo">🔍 Buscar a fondo (~3 min)</button>` : "");
+        (modo === "rapida" && temasDe(estado.q).length === 1 && estado.modo !== "exhaustiva"
+          ? `<br><button class="otra" id="aFondo">🔍 Buscar a fondo (~3 min)</button>` : "");
     }
     vivo = null;
     almacen.guardar("canales", canales);
     render();
   }
+  return { cancelado: yoMismo.cancelado, nuevos: yoMismo.nuevos };
+}
+
+// Varios temas: se buscan uno tras otro.
+let serie = 0;
+async function buscarVarios(temas, modo) {
+  const mia = ++serie;
+  if (temas.length === 1) return buscarEnVivo(temas[0], modo);
+  let nuevos = 0;
+  for (let i = 0; i < temas.length; i++) {
+    if (serie !== mia) return;
+    const r = await buscarEnVivo(temas[i], modo);
+    if (!r || r.cancelado || serie !== mia) return;
+    nuevos += r.nuevos;
+    if (!conectado) return;
+  }
+  if (serie === mia && !vivo) {
+    const tot = temas.map(t => { const pal = palabrasDe(t);
+      return `«${escapar(t)}»: <b>${Object.values(canales).filter(c => puntuar(c, pal) >= 0).length}</b>`; });
+    renderProgreso.aviso = `✅ Listo (${nuevos} nuevos). ` + tot.join(" · ");
+    render();
+  }
+}
+
+/* ======================================================================
+   Búsquedas exhaustivas en GitHub (cola con límite diario)
+   ====================================================================== */
+const HORAS_GITHUB = [[3, 17], [9, 17], [15, 17]];   // hora de México, igual que el workflow
+const partesMX = (d = new Date()) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Mexico_City", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+}).formatToParts(d).map(x => [x.type, x.value]));
+const hoyMX = () => { const p = partesMX(); return `${p.year}-${p.month}-${p.day}`; };
+function sumarDias(f, n) { const d = new Date(f + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function fechaBonita(f) {
+  const hoy = hoyMX();
+  if (f === hoy) return "hoy";
+  if (f === sumarDias(hoy, 1)) return "mañana";
+  return new Date(f + "T12:00:00Z").toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+}
+function proximaBusquedaGH() {
+  const p = partesMX(), ahora = (+p.hour) * 60 + (+p.minute);
+  for (const [h, m] of HORAS_GITHUB) if (h * 60 + m > ahora) return `hoy a las ${h}:${String(m).padStart(2, "0")}`;
+  return `mañana a las ${HORAS_GITHUB[0][0]}:${String(HORAS_GITHUB[0][1]).padStart(2, "0")}`;
+}
+
+function urlPedido(temas) {
+  const host = location.hostname;
+  if (!host.endsWith(".github.io")) return null;
+  const dueno = host.split(".")[0];
+  const repo = location.pathname.split("/").filter(Boolean)[0] || host;
+  return `https://github.com/${dueno}/${repo}/issues/new?title=` + encodeURIComponent("buscar: " + temas.join(", ")) +
+    "&body=" + encodeURIComponent("Búsqueda exhaustiva pedida desde la app. Toca «Create» (o «Submit new issue») para enviarla.");
+}
+
+// Calcula el estado de la cola: activos, en espera (con fecha de inicio) y cupo de hoy.
+function cola() {
+  const L = estadoGH?.limite || 3, hoy = hoyMX();
+  const usados = estadoGH && estadoGH.hoy === hoy ? estadoGH.usados_hoy : 0;
+  const servidor = estadoGH?.temas || [];
+  const enServidor = new Set(servidor.map(t => normalizar(t.tema)));
+  enviados = enviados.filter(e => !enServidor.has(normalizar(e.tema)) && Date.now() - e.fecha < 3 * 864e5);
+  const espera = servidor.filter(t => t.estado === "espera").map(t => ({ tema: t.tema, pedido: t.pedido }))
+    .concat(enviados.map(e => ({ tema: e.tema, local: true })));
+  const libres = Math.max(0, L - usados);
+  const dia = i => i < libres ? 0 : 1 + Math.floor((i - libres) / L);
+  espera.forEach((t, i) => t.inicio = sumarDias(hoy, dia(i)));
+  const activos = servidor.filter(t => t.estado === "activo");
+  const libresTrasCola = Math.max(0, libres - espera.length);
+  return { L, usados, libres, libresTrasCola, activos, espera, dia, hoy };
+}
+
+function guardarEnviados() { ajustes.guardar("enviados", JSON.stringify(enviados)); }
+
+function planExhaustivo(temas) {
+  const c = cola();
+  const yaEstan = new Map([...c.activos.map(t => [normalizar(t.tema), "🟢 ya está activa"]),
+                           ...c.espera.map(t => [normalizar(t.tema), `🕒 ya está en espera (empieza ${fechaBonita(t.inicio)})`])]);
+  const nuevos = temas.filter(t => !yaEstan.has(normalizar(t)));
+  const filas = temas.map(t => {
+    if (yaEstan.has(normalizar(t))) return `<li><b>${escapar(t)}</b>: ${yaEstan.get(normalizar(t))}</li>`;
+    const i = c.espera.length + nuevos.indexOf(t), f = sumarDias(c.hoy, c.dia(i));
+    return `<li><b>${escapar(t)}</b>: ${f === c.hoy ? "✅ empieza hoy" : "🕒 en espera, empieza " + fechaBonita(f)}</li>`;
+  });
+  const primerDia = nuevos.length ? c.dia(c.espera.length) : 0;
+  const alerta = nuevos.length && primerDia > 0
+    ? `<div class="alerta">⛔ Ya tienes agotadas las búsquedas exhaustivas de hoy (${c.L} de ${c.L}). Nueva búsqueda posible ${fechaBonita(sumarDias(c.hoy, primerDia))}; tu pedido quedará en espera y se activará solo.</div>` : "";
+  const url = nuevos.length ? urlPedido(nuevos) : null;
+  const boton = !nuevos.length ? `<div class="nota">No hay temas nuevos que enviar.</div>`
+    : url ? `<a class="enviar" id="enviarGH" href="${url}" target="_blank" rel="noopener" data-temas="${escapar(JSON.stringify(nuevos))}">📤 Enviar ${nuevos.length > 1 ? nuevos.length + " temas" : "tema"} a la búsqueda exhaustiva</a>
+       <div class="nota">Se abrirá GitHub: toca <b>Create</b> para confirmar. Puedes cerrar la app; GitHub busca solo ${proximaBusquedaGH()} y 3 veces al día.</div>`
+    : `<div class="nota">Abre la app desde tu dirección de GitHub (…github.io) para poder enviar la búsqueda exhaustiva.</div>`;
+  return `<div class="plan"><h3>🌊 Búsqueda exhaustiva</h3>${alerta}
+    <div>Cupo de hoy: <b>${Math.min(c.usados + c.espera.filter(t => t.inicio === c.hoy).length, c.L)} de ${c.L}</b> usados.</div>
+    <ul>${filas.join("")}</ul>${boton}
+    <div class="nota">Mientras tanto, busco rápido aquí para que veas resultados ya.</div></div>`;
+}
+
+function pintarMis() {
+  const c = cola();
+  const apartadosHoy = Math.min(c.L, c.usados + c.espera.filter(t => t.inicio === c.hoy).length);
+  const conteo = t => { const pal = palabrasDe(t); return Object.values(canales).filter(x => puntuar(x, pal) >= 0).length; };
+  const item = (t, txt) => `<div class="tema"><div class="nom"><b>${escapar(t)}</b><span>${txt}</span></div>
+    <button data-ver="${escapar(t)}">Ver canales</button></div>`;
+  const proximo = apartadosHoy >= c.L ? `Siguiente cupo libre: <b>${fechaBonita(sumarDias(c.hoy, c.dia(c.espera.length)))}</b>.` :
+    `Te quedan <b>${c.L - apartadosHoy}</b> búsquedas exhaustivas hoy.`;
+  $("#mis").innerHTML = htmlTareaGH() + `
+    <div class="panel"><h2>🌊 Mis búsquedas exhaustivas</h2>
+      <p>GitHub las amplía <b>3 veces al día</b> (3:17, 9:17 y 15:17), hasta 2 horas cada vez, aunque tengas el celular apagado.
+      Puedes iniciar hasta <b>${c.L} temas nuevos por día</b>; los demás esperan su turno solos.</p>
+      <div>Cupo de hoy: <b>${apartadosHoy} de ${c.L}</b></div>
+      <div class="cupo">${Array.from({ length: c.L }, (_, i) => `<i class="${i < apartadosHoy ? "usado" : ""}"></i>`).join("")}</div>
+      <p style="margin:6px 0 0">${proximo}</p>
+      ${estadoGH ? `<p class="nota" style="margin:6px 0 0;font-size:12px">Datos de GitHub actualizados: ${escapar(estadoGH.actualizado)}</p>` : ""}
+    </div>
+    ${c.espera.length ? `<div class="panel"><h2>🕒 En espera (${c.espera.length})</h2>${c.espera.map(t =>
+        item(t.tema, (t.local ? "📤 Enviada desde este celular · " : "") + "empieza " + fechaBonita(t.inicio))).join("")}</div>` : ""}
+    ${c.activos.length ? `<div class="panel"><h2>🟢 Activas (${c.activos.length})</h2>${c.activos.slice().reverse().map(t =>
+        item(t.tema, `${conteo(t.tema).toLocaleString("es")} canales · desde ${escapar((t.activado || "").slice(0, 10))}`)).join("")}</div>` : ""}
+    ${!c.espera.length && !c.activos.length ? `<div class="panel"><p>Aún no tienes búsquedas exhaustivas.<br>
+        Elige <b>🌊 Exhaustiva</b> arriba, escribe uno o varios temas separados por comas y toca <b>Buscar</b>.</p></div>` : ""}`;
+}
+
+// ¿GitHub está buscando ahora? Se consulta la API pública de GitHub (sin contraseña).
+let tareaGH = null, ultimaTareaGH = 0;
+const horaMX = iso => new Date(iso).toLocaleTimeString("es-MX", { timeZone: "America/Mexico_City", hour: "numeric", minute: "2-digit" });
+const DURACION_TAREA = 125;   // minutos aprox. de cada búsqueda en GitHub
+
+async function cargarTareaGH(forzar) {
+  const host = location.hostname;
+  if (!host.endsWith(".github.io")) return;
+  if (!forzar && Date.now() - ultimaTareaGH < 45000) return;
+  ultimaTareaGH = Date.now();
+  const dueno = host.split(".")[0], repo = location.pathname.split("/").filter(Boolean)[0] || host;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${dueno}/${repo}/actions/runs?per_page=10`,
+                          { headers: { Accept: "application/vnd.github+json" }, cache: "no-cache" });
+    if (!r.ok) { tareaGH = { error: r.status }; render(); return; }
+    const runs = ((await r.json()).workflow_runs || []).filter(x => x.name === "Buscar canales" || x.path?.includes("buscar-canales"));
+    tareaGH = {
+      activa: runs.find(x => x.status === "in_progress"),
+      fila: runs.find(x => x.status === "queued" || x.status === "waiting" || x.status === "pending"),
+      ultima: runs.find(x => x.status === "completed" && x.conclusion !== "cancelled" && x.conclusion !== "skipped"),
+    };
+  } catch (e) { tareaGH = { error: "red" }; }
+  render();
+}
+
+function htmlTareaGH() {
+  if (!location.hostname.endsWith(".github.io")) return "";
+  if (!tareaGH) return `<div class="gh">Consultando a GitHub…</div>`;
+  if (tareaGH.error) return `<div class="gh">No pude consultar a GitHub en este momento. Próxima búsqueda: <b>${proximaBusquedaGH()}</b>.</div>`;
+  const { activa, fila, ultima } = tareaGH;
+  const porQue = x => x.event === "issues" ? " (por tu pedido)" : x.event === "schedule" ? " (búsqueda programada)" : "";
+  if (activa) {
+    const ini = new Date(activa.run_started_at || activa.created_at), min = Math.max(0, Math.round((Date.now() - ini) / 60000));
+    const fin = new Date(+ini + DURACION_TAREA * 60000);
+    const pct = Math.min(98, Math.round(min / DURACION_TAREA * 100));
+    return `<div class="gh corriendo"><b class="t">🟡 GitHub está buscando ahora${porQue(activa)}</b>
+      Empezó a las <b>${horaMX(ini)}</b> (hace ${min} min) · termina aprox. a las <b>${horaMX(fin)}</b><br>
+      Al terminar, los canales nuevos aparecen aquí en unos 5 minutos.
+      <div class="barra"><i style="width:${pct}%"></i></div></div>`;
+  }
+  if (fila) return `<div class="gh corriendo"><b class="t">⏳ Búsqueda en fila${porQue(fila)}</b>Empieza en unos minutos.</div>`;
+  if (ultima && ultima.conclusion !== "success")
+    return `<div class="gh error"><b class="t">❌ La última búsqueda tuvo un error</b>
+      Fue a las ${horaMX(ultima.updated_at)} · <a href="${ultima.html_url}" target="_blank" rel="noopener">Ver el error en GitHub</a> y mándamelo.
+      Próxima búsqueda: <b>${proximaBusquedaGH()}</b>.</div>`;
+  return `<div class="gh"><b class="t">✅ Sin búsquedas en curso</b>
+    ${ultima ? `La última terminó ${fechaBonita(new Date(ultima.updated_at).toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" }))} a las <b>${horaMX(ultima.updated_at)}</b> · ` : ""}
+    Próxima búsqueda: <b>${proximaBusquedaGH()}</b>.</div>`;
+}
+
+async function cargarEstadoGH() {
+  try {
+    const r = await fetch("estado.json", { cache: "no-cache" });
+    if (r.ok) { estadoGH = await r.json(); guardarEnviados(); render(); }
+  } catch (e) {}
+}
+
+let ultimaLista = 0;
+async function cargarLista() {
+  ultimaLista = Date.now();
+  try {
+    const r = await fetch("canales.json", { cache: "no-cache" });
+    const d = r.ok ? await r.json() : null;
+    if (!d || !Array.isArray(d.canales)) return;
+    let n = 0;
+    for (const c of d.canales) {
+      const k = String(c.u || "").toLowerCase(); if (!k) continue;
+      if (!canales[k]) { canales[k] = { u: c.u, t: c.t, d: c.d || "", m: c.m || 0, g: c.g ? 1 : 0, x: 0 }; n++; }
+      else {
+        if (!canales[k].d && c.d) canales[k].d = c.d;
+        if (c.m > (canales[k].m || 0)) canales[k].m = c.m;
+      }
+    }
+    if (n) { guardarPronto(); render(); }
+  } catch (e) {}
 }
 
 /* ======================================================================
@@ -664,8 +908,9 @@ function pintarCuenta() {
 function cambiarVista(v) {
   estado.vista = v; estado.mostrar = POR_PAGINA;
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("activo", x.dataset.vista === v));
-  $("#filtros").hidden = $("#modos").hidden = v === "cuenta";
-  $("#formBusqueda").hidden = v === "cuenta";
+  $("#filtros").hidden = $("#modos").hidden = v === "cuenta" || v === "mis";
+  $("#formBusqueda").hidden = v === "cuenta" || v === "mis";
+  if (v === "mis") { cargarEstadoGH(); cargarTareaGH(true); }
   render(); scrollTo(0, 0);
 }
 
@@ -680,7 +925,14 @@ $("#formBusqueda").addEventListener("submit", e => {
   estado.q = $("#q").value; estado.mostrar = POR_PAGINA;
   $("#q").blur();
   if (estado.vista !== "buscar") cambiarVista("buscar");
-  buscarEnVivo(estado.q, estado.modo);
+  const temas = temasDe(estado.q);
+  if (estado.modo === "exhaustiva") {
+    estado.plan = temas.length ? planExhaustivo(temas) : "";
+    buscarVarios(temas, "rapida");           // resultados inmediatos mientras GitHub hace lo pesado
+  } else {
+    estado.plan = "";
+    buscarVarios(temas, estado.modo);
+  }
   render(); scrollTo(0, 0);
 });
 $("#borrar").onclick = () => { $("#q").value = ""; $("#borrar").hidden = true; estado.q = ""; render(); $("#q").focus(); };
@@ -710,7 +962,20 @@ $("#filtros").addEventListener("click", e => {
 document.addEventListener("click", e => {
   const id = e.target.id;
   if (id === "mas") { estado.mostrar += POR_PAGINA; render(); return; }
-  if (id === "aFondo") { buscarEnVivo(estado.q, "fondo"); render(); return; }
+  if (id === "aFondo") { buscarVarios(temasDe(estado.q), "fondo"); render(); return; }
+  const env = e.target.closest("#enviarGH");
+  if (env) {
+    let temas = []; try { temas = JSON.parse(env.dataset.temas); } catch (_) {}
+    for (const t of temas) if (!enviados.some(x => normalizar(x.tema) === normalizar(t))) enviados.push({ tema: t, fecha: Date.now() });
+    guardarEnviados();
+    setTimeout(() => { estado.plan = planExhaustivo(temas); render(); }, 300);
+    return;   // deja que el enlace abra GitHub
+  }
+  const ver = e.target.closest("[data-ver]");
+  if (ver) {
+    $("#q").value = estado.q = ver.dataset.ver; $("#borrar").hidden = false;
+    estado.plan = ""; renderProgreso.aviso = ""; cambiarVista("buscar"); return;
+  }
   if (id === "detener" && vivo) { vivo.cancelado = true; vivo = null; renderProgreso.aviso = "Búsqueda detenida."; render(); return; }
   if (id === "entrar") { iniciarSesion(); return; }
   if (id === "cancelarLogin" && respuestaLogin) {
@@ -764,17 +1029,17 @@ $("#nav").addEventListener("click", e => {
 (async () => {
   canales = (await almacen.leer("canales")) || {};
   render();
-  // Si ya existe la lista que armaba GitHub, la sumamos (sin borrar lo que ya hay).
-  fetch("canales.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(d => {
-    if (!d || !Array.isArray(d.canales)) return;
-    let n = 0;
-    for (const c of d.canales) {
-      const k = String(c.u || "").toLowerCase(); if (!k) continue;
-      if (!canales[k]) { canales[k] = { u: c.u, t: c.t, d: c.d || "", m: c.m || 0, g: c.g ? 1 : 0, x: 0 }; n++; }
-      else if (!canales[k].d && c.d) canales[k].d = c.d;
+  // Suma lo que GitHub haya encontrado (búsquedas exhaustivas) sin borrar lo que ya hay.
+  cargarLista(); cargarEstadoGH();
+  setInterval(() => {
+    if (estado.vista === "mis" && document.visibilityState === "visible") {
+      const antes = tareaGH && tareaGH.activa;
+      cargarTareaGH().then(() => { if (antes && !(tareaGH && tareaGH.activa)) setTimeout(() => { cargarLista(); cargarEstadoGH(); }, 5 * 60000); });
     }
-    if (n) { guardarPronto(); render(); }
-  }).catch(() => {});
+  }, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Date.now() - ultimaLista > 10 * 60000) { cargarLista(); cargarEstadoGH(); }
+  });
 
   if (typeof GramJS === "undefined") {
     renderProgreso.aviso = "No se pudo cargar el módulo de Telegram (gram.js). Revisa tu conexión.";
