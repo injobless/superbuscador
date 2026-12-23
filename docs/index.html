@@ -652,6 +652,46 @@ function proximaBusquedaGH() {
   return `mañana a las ${HORAS_GITHUB[0][0]}:${String(HORAS_GITHUB[0][1]).padStart(2, "0")}`;
 }
 
+// Repositorio de la app (sale de la dirección …github.io/superbuscador)
+function repoGH() {
+  const host = location.hostname;
+  if (!host.endsWith(".github.io")) return null;
+  return { dueno: host.split(".")[0], repo: location.pathname.split("/").filter(Boolean)[0] || host };
+}
+
+// Envío directo con la llave (token) guardada en este celular: sin abrir GitHub.
+async function enviarDirecto(temas) {
+  const r = repoGH(), token = ajustes.leer("gh_token");
+  if (!r || !token) throw new Error("SIN_TOKEN");
+  const resp = await fetch(`https://api.github.com/repos/${r.dueno}/${r.repo}/issues`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+    body: JSON.stringify({ title: "buscar: " + temas.join(", "), body: "Búsqueda exhaustiva enviada desde la app." }),
+  });
+  if (!resp.ok) throw new Error("HTTP_" + resp.status);
+}
+
+async function probarToken(token) {
+  const r = repoGH();
+  if (!r) return "Abre la app desde tu dirección …github.io para configurar esto.";
+  try {
+    const resp = await fetch(`https://api.github.com/repos/${r.dueno}/${r.repo}`, {
+      headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json" } });
+    if (resp.status === 401) return "La llave no es válida. Revisa que la copiaste completa.";
+    if (!resp.ok) return `La llave no tiene acceso al repositorio ${r.repo} (error ${resp.status}).`;
+    const d = await resp.json();
+    if (d.permissions && d.permissions.push === false && d.permissions.triage === false && d.permissions.admin === false) {}
+    return "";
+  } catch (e) { return "No pude comprobar la llave. Revisa tu conexión."; }
+}
+
+const ERRORES_ENVIO = {
+  HTTP_401: "La llave de GitHub no es válida o ya caducó. Crea una nueva en 👤 Cuenta.",
+  HTTP_403: "La llave no tiene permiso para crear pedidos. Revisa que tenga «Issues: Read and write».",
+  HTTP_404: "La llave no tiene acceso a tu repositorio superbuscador. Revisa que lo hayas elegido al crearla.",
+  HTTP_410: "Los pedidos (Issues) están desactivados en tu repositorio. Actívalos en Settings → General → Features → Issues.",
+};
+
 function urlPedido(temas) {
   const host = location.hostname;
   if (!host.endsWith(".github.io")) return null;
@@ -694,9 +734,13 @@ function planExhaustivo(temas) {
   const alerta = nuevos.length && primerDia > 0
     ? `<div class="alerta">⛔ Ya tienes agotadas las búsquedas exhaustivas de hoy (${c.L} de ${c.L}). Nueva búsqueda posible ${fechaBonita(sumarDias(c.hoy, primerDia))}; tu pedido quedará en espera y se activará solo.</div>` : "";
   const url = nuevos.length ? urlPedido(nuevos) : null;
+  const tieneToken = !!ajustes.leer("gh_token");
+  const datosTemas = escapar(JSON.stringify(nuevos));
   const boton = !nuevos.length ? `<div class="nota">No hay temas nuevos que enviar.</div>`
+    : url && tieneToken ? `<button class="enviar boton" id="enviarDirecto" data-temas="${datosTemas}" style="width:100%;border:0">📤 Enviar ${nuevos.length > 1 ? nuevos.length + " temas" : "tema"} a la búsqueda exhaustiva</button>
+       <div class="nota">Se envía directo, sin salir de la app. GitHub empieza en unos minutos y luego sigue ${proximaBusquedaGH()}, 3 veces al día.</div>`
     : url ? `<a class="enviar" id="enviarGH" href="${url}" target="_blank" rel="noopener" data-temas="${escapar(JSON.stringify(nuevos))}">📤 Enviar ${nuevos.length > 1 ? nuevos.length + " temas" : "tema"} a la búsqueda exhaustiva</a>
-       <div class="nota">Se abrirá GitHub: toca <b>Create</b> para confirmar. Puedes cerrar la app; GitHub busca solo ${proximaBusquedaGH()} y 3 veces al día.</div>`
+       <div class="nota">Se abrirá GitHub: toca <b>Create</b> para confirmar.<br>💡 Para enviarlo <b>sin abrir GitHub ni poner tu clave</b>, configura tu llave en <b>👤 Cuenta</b> (una sola vez).</div>`
     : `<div class="nota">Abre la app desde tu dirección de GitHub (…github.io) para poder enviar la búsqueda exhaustiva.</div>`;
   return `<div class="plan"><h3>🌊 Búsqueda exhaustiva</h3>${alerta}
     <div>Cupo de hoy: <b>${Math.min(c.usados + c.espera.filter(t => t.inicio === c.hoy).length, c.L)} de ${c.L}</b> usados.</div>
@@ -897,6 +941,29 @@ function pintarCuenta() {
       <p>Necesitas tu <b>api_id</b> y <b>api_hash</b> de my.telegram.org.</p>
       <button class="boton" id="entrar">Iniciar sesión</button>
     </div>`;
+  if (repoGH()) {
+    const tok = ajustes.leer("gh_token");
+    $("#cuenta").innerHTML += tok ? `<div class="panel"><h2>🔑 Envío directo a GitHub</h2>
+        <p>✅ Configurado. Las búsquedas exhaustivas se envían sin abrir GitHub ni poner tu clave.</p>
+        <button class="boton gris" id="quitarToken">Quitar llave de este celular</button></div>`
+      : `<form class="panel" id="formToken" autocomplete="off"><h2>🔑 Envío directo a GitHub</h2>
+        <p>Para mandar búsquedas exhaustivas <b>sin abrir GitHub ni poner tu clave</b>, crea una "llave" una sola vez:</p>
+        <ol style="margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.55">
+          <li>Toca el botón de abajo (abre GitHub; esta vez sí entras con tu cuenta).</li>
+          <li><b>Token name:</b> escribe <code>superbuscador</code>.</li>
+          <li><b>Expiration:</b> elige la más larga (por ejemplo 1 año).</li>
+          <li><b>Repository access:</b> elige <b>Only select repositories</b> y selecciona <b>superbuscador</b>.</li>
+          <li><b>Permissions → Repository permissions → Issues:</b> elige <b>Read and write</b>.</li>
+          <li>Abajo toca <b>Generate token</b>, copia la llave (empieza con <code>github_pat_</code>) y pégala aquí.</li>
+        </ol>
+        <a class="boton gris" style="text-align:center;text-decoration:none" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Abrir GitHub para crear la llave</a>
+        <label>Pega tu llave aquí</label>
+        <input name="token" type="password" placeholder="github_pat_…" required>
+        <div class="error" id="errorToken"></div>
+        <button class="boton" type="submit">Guardar llave</button>
+        <p style="margin-top:10px;font-size:12px">La llave se guarda solo en este celular y solo sirve para crear pedidos en tu repositorio superbuscador.</p>
+      </form>`;
+  }
   if (total) $("#cuenta").innerHTML += `<div class="panel"><h2>Datos</h2>
       <p>${total.toLocaleString("es")} canales guardados en este celular.</p>
       <button class="boton gris" id="borrarDatos">Borrar canales guardados</button></div>`;
@@ -963,6 +1030,28 @@ document.addEventListener("click", e => {
   const id = e.target.id;
   if (id === "mas") { estado.mostrar += POR_PAGINA; render(); return; }
   if (id === "aFondo") { buscarVarios(temasDe(estado.q), "fondo"); render(); return; }
+  const dir = e.target.closest("#enviarDirecto");
+  if (dir) {
+    let temas = []; try { temas = JSON.parse(dir.dataset.temas); } catch (_) {}
+    const conMensaje = html => planExhaustivo(temas).replace("<h3>🌊 Búsqueda exhaustiva</h3>", "<h3>🌊 Búsqueda exhaustiva</h3>" + html);
+    estado.plan = conMensaje("").replace(/<button class="enviar boton" id="enviarDirecto"[^>]*>[^<]*<\/button>/,
+      `<button class="enviar boton" disabled style="width:100%;border:0">Enviando…</button>`);
+    render();
+    enviarDirecto(temas).then(() => {
+      for (const t of temas) if (!enviados.some(x => normalizar(x.tema) === normalizar(t))) enviados.push({ tema: t, fecha: Date.now() });
+      guardarEnviados();
+      estado.plan = planExhaustivo(temas).replace("<h3>🌊 Búsqueda exhaustiva</h3>",
+        "<h3>🌊 Búsqueda exhaustiva</h3><div style='color:#2e9b57;font-weight:600;margin-bottom:6px'>✅ ¡Enviado! GitHub empezará a buscar en unos minutos. Puedes ver el avance en 🌊 Mis búsquedas.</div>");
+      render();
+      setTimeout(() => cargarTareaGH(true), 20000);
+    }).catch(err => {
+      const m = ERRORES_ENVIO[err.message] || "No se pudo enviar. Revisa tu conexión e inténtalo otra vez.";
+      estado.plan = conMensaje(`<div class="error" style="margin:0 0 6px">❌ ${escapar(m)}</div>`);
+      render();
+    });
+    return;
+  }
+  if (id === "quitarToken") { ajustes.guardar("gh_token", null); pintarCuenta(); return; }
   const env = e.target.closest("#enviarGH");
   if (env) {
     let temas = []; try { temas = JSON.parse(env.dataset.temas); } catch (_) {}
@@ -1010,6 +1099,18 @@ function confirmarSalir() {
   salirSeguro = Date.now(); if (b) b.textContent = "Toca otra vez para cerrar sesión";
   return false;
 }
+
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "formToken") return;
+  e.preventDefault();
+  const token = new FormData(e.target).get("token").trim();
+  const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; btn.textContent = "Comprobando…";
+  const error = await probarToken(token);
+  if (error) { $("#errorToken").textContent = error; btn.disabled = false; btn.textContent = "Guardar llave"; return; }
+  ajustes.guardar("gh_token", token);
+  renderProgreso.aviso = "✅ Llave guardada. Ya puedes enviar búsquedas exhaustivas sin abrir GitHub.";
+  pintarCuenta();
+});
 
 document.addEventListener("submit", e => {
   if (e.target.id !== "formLogin") return;
