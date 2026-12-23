@@ -2,7 +2,7 @@ name: Buscar canales
 
 on:
   schedule:
-    - cron: "17 9 * * *"
+    - cron: "17 9,15,21 * * *"
   workflow_dispatch:
   issues:
     types: [opened]
@@ -21,7 +21,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       DUENO: ${{ github.repository_owner }}
-      MINUTOS: ${{ github.event_name == 'issues' && '25' || '120' }}
+      MINUTOS: "120"
     steps:
       - uses: actions/checkout@v4
 
@@ -48,7 +48,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add canales.db docs/canales.json
+          git add canales.db docs/canales.json docs/estado.json
           git diff --cached --quiet && exit 0
           git commit -m "Canales actualizados $(date -u +%F)"
           git pull --rebase -X theirs || true
@@ -58,5 +58,5 @@ jobs:
         run: |
           jq -r '.[] | select(.title | ascii_downcase | startswith("buscar:")) | .number' pedidos.json |
           while read -r n; do
-            gh issue close "$n" --comment "✅ Listo. Los canales aparecerán en tu app en unos minutos."
+            gh issue close "$n" --comment "✅ Recibido. Revisa la pestaña «Mis búsquedas» de la app para ver si ya está activo o en espera."
           done
