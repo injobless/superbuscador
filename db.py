@@ -3,6 +3,7 @@ import math
 import re
 import sqlite3
 import time
+from datetime import datetime, timedelta, timezone
 
 import config
 
@@ -66,7 +67,19 @@ def con():
         _con = sqlite3.connect(config.DB_PATH, timeout=30)
         _con.row_factory = sqlite3.Row
         _con.executescript(ESQUEMA)
+        _migrar(_con)
     return _con
+
+
+def _migrar(c):
+    """Agrega columnas nuevas a bases creadas con versiones anteriores."""
+    columnas = {f[1] for f in c.execute("PRAGMA table_info(temas)")}
+    if "estado" not in columnas:
+        c.execute("ALTER TABLE temas ADD COLUMN estado TEXT DEFAULT 'activo'")
+    if "activado" not in columnas:
+        c.execute("ALTER TABLE temas ADD COLUMN activado REAL")
+        c.execute("UPDATE temas SET activado=fecha WHERE estado='activo'")
+    c.commit()
 
 
 # --- Escritura ---------------------------------------------------------------
@@ -161,16 +174,51 @@ def marcar_busqueda(q):
     c.commit()
 
 
+# --- Temas pedidos desde la app: cola con límite de temas nuevos por día ---
+MEXICO = timezone(timedelta(hours=-6))   # hora del centro de México (sin horario de verano)
+
+
+def inicio_de_hoy():
+    ahora = datetime.now(MEXICO)
+    return ahora.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
 def agregar_tema(tema):
-    """Guarda un tema pedido. Devuelve True si es nuevo."""
+    """Guarda un tema pedido EN ESPERA. Devuelve True si es nuevo."""
     c = con()
-    cur = c.execute("INSERT OR IGNORE INTO temas VALUES (?,?)", (tema, time.time()))
+    cur = c.execute("INSERT OR IGNORE INTO temas(tema, fecha, estado) VALUES (?,?, 'espera')",
+                    (tema, time.time()))
     c.commit()
     return cur.rowcount == 1
 
 
+def usados_hoy():
+    return con().execute("SELECT count(*) FROM temas WHERE activado >= ?",
+                         (inicio_de_hoy().timestamp(),)).fetchone()[0]
+
+
+def activar_temas(limite):
+    """Activa los temas en espera más antiguos, sin pasar de `limite` por día."""
+    c = con()
+    libres = max(0, limite - usados_hoy())
+    filas = c.execute("SELECT tema FROM temas WHERE estado='espera' ORDER BY fecha LIMIT ?",
+                      (libres,)).fetchall()
+    ahora = time.time()
+    for f in filas:
+        c.execute("UPDATE temas SET estado='activo', activado=? WHERE tema=?", (ahora, f["tema"]))
+    c.commit()
+    return [f["tema"] for f in filas]
+
+
 def temas():
-    return [f["tema"] for f in con().execute("SELECT tema FROM temas ORDER BY fecha")]
+    """Temas activos (los que se buscan)."""
+    return [f["tema"] for f in con().execute(
+        "SELECT tema FROM temas WHERE estado='activo' ORDER BY activado, fecha")]
+
+
+def todos_los_temas():
+    return con().execute(
+        "SELECT tema, estado, fecha, activado FROM temas ORDER BY estado='espera', fecha").fetchall()
 
 
 def recalcular_relevancia(funcion):

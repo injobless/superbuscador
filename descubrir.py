@@ -67,19 +67,29 @@ def leer_pedidos(ruta):
     for issue in json.load(open(ruta, encoding="utf-8")):
         titulo = issue.get("title", "")
         if titulo.lower().startswith("buscar:"):
-            tema = " ".join(titulo[7:].split())[:60]
-            if len(tema) >= 2:
-                temas.append(tema)
+            # Puede traer varios temas separados por comas: "buscar: trading, recetas, inglés"
+            for parte in re.split(r"[,;]+", titulo[7:]):
+                tema = " ".join(parte.split())[:60]
+                if len(tema) >= 2:
+                    temas.append(tema)
     return temas
 
 
+LIMITE_DIARIO = int(getattr(config, "LIMITE_EXHAUSTIVAS_DIA", 3))   # temas nuevos por día
+
+
 def agregar_temas(temas):
-    nuevos = [t for t in temas if db.agregar_tema(t)]
-    if nuevos:
+    """Pone en espera los temas pedidos y activa hasta LIMITE_DIARIO por día."""
+    en_espera = [t for t in temas if db.agregar_tema(t)]
+    if en_espera:
+        log.info("Temas recibidos (en espera): %s", ", ".join(en_espera))
+    activados = db.activar_temas(LIMITE_DIARIO)
+    if activados:
         cargar_palabras()
         cambiados = db.recalcular_relevancia(relevancia)
-        log.info("Temas nuevos: %s (%d canales ya guardados ahora son relevantes)",
-                 ", ".join(nuevos), cambiados)
+        log.info("Temas activados hoy: %s (%d canales ya guardados ahora son relevantes)",
+                 ", ".join(activados), cambiados)
+    log.info("Cupo de hoy: %d de %d usados", db.usados_hoy(), LIMITE_DIARIO)
 
 
 FIN = None   # momento en que hay que parar (si se usa --max-minutos)
@@ -137,12 +147,32 @@ async def guardar_chat(cliente, chat, origen, profundidad):
 
 # --- Fase 1 ------------------------------------------------------------------
 
+# Formas extra de buscar los temas pedidos desde la app (Telegram da pocos
+# resultados por búsqueda, pero cada variante trae canales distintos).
+SUFIJOS_EXTRA = ["vip", "oficial", "comunidad", "noticias", "academia", "pro", "tips", "premium",
+                 "free", "group", "channel", "signals", "community", "news", "course", "academy",
+                 "chat", "club", "world", "official"]
+PREFIJOS = ["curso de", "grupo de", "canal de", "aprende", "club", "mundo", "comunidad", "todo"]
+LETRAS = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def variantes_tema(t):
+    una_palabra = " " not in t.strip()
+    yield from (f"{t} {s}".strip() for s in list(config.SUFIJOS) + SUFIJOS_EXTRA)
+    yield from (f"{p} {t}" for p in PREFIJOS)
+    # Truco: "tradinga", "tradingb"... encuentra canales cuyo @usuario empieza así
+    yield from ((t.replace(" ", "") + l) if una_palabra else f"{t} {l}" for l in LETRAS)
+    if una_palabra:
+        yield from (f"{t}_{l}" for l in LETRAS[:26])
+
+
 async def fase_buscar(cliente):
-    # Primero los temas pedidos más recientes, luego los de config.py
-    terminos = list(reversed(db.temas())) + config.TERMINOS
-    consultas = [q for q in dict.fromkeys(f"{t} {s}".strip()
-                                          for t in terminos for s in config.SUFIJOS)
-                 if not db.busqueda_hecha(q)]
+    # Primero los temas pedidos más recientes (con todas las variantes), luego los de config.py
+    todas = []
+    for t in reversed(db.temas()):
+        todas += list(variantes_tema(t))
+    todas += [f"{t} {s}".strip() for t in config.TERMINOS for s in config.SUFIJOS]
+    consultas = [q for q in dict.fromkeys(todas) if not db.busqueda_hecha(q)]
     log.info("Fase 1: %d búsquedas nuevas", len(consultas))
     for i, q in enumerate(consultas, 1):
         revisar_tiempo()
