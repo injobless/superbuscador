@@ -236,6 +236,8 @@ let estado = { q: "", tipo: "todos", min: 0, vista: "buscar", mostrar: POR_PAGIN
                modo: ["fondo", "exhaustiva"].includes(ajustes.leer("modo")) ? ajustes.leer("modo") : "rapida", plan: "" };
 let estadoGH = null;         // docs/estado.json: búsquedas exhaustivas en GitHub
 let enviados = [];           // temas enviados desde este celular que GitHub aún no confirma
+let noLlegaron = [];         // temas que se intentaron enviar pero GitHub nunca recibió
+try { noLlegaron = JSON.parse(ajustes.leer("no_llegaron") || "[]"); } catch (e) {}
 try { enviados = JSON.parse(ajustes.leer("enviados") || "[]"); } catch (e) {}
 let vivo = null;             // búsqueda en curso
 let cliente = null, conectado = false, yo = null;
@@ -707,7 +709,19 @@ function cola() {
   const usados = estadoGH && estadoGH.hoy === hoy ? estadoGH.usados_hoy : 0;
   const servidor = estadoGH?.temas || [];
   const enServidor = new Set(servidor.map(t => normalizar(t.tema)));
-  enviados = enviados.filter(e => !enServidor.has(normalizar(e.tema)) && Date.now() - e.fecha < 3 * 864e5);
+  const actualizadoGH = estadoGH?.actualizado ? Date.parse(estadoGH.actualizado.replace(" ", "T") + ":00-06:00") : 0;
+  const perdidos = [];
+  enviados = enviados.filter(e => {
+    if (enServidor.has(normalizar(e.tema))) return false;            // ya llegó
+    // GitHub terminó una búsqueda más de 20 min después del envío y el tema no aparece: no llegó.
+    if (actualizadoGH && actualizadoGH > e.fecha + 20 * 60000) { perdidos.push(e.tema); return false; }
+    return Date.now() - e.fecha < 3 * 864e5;
+  });
+  if (perdidos.length) {
+    noLlegaron = [...new Set([...noLlegaron, ...perdidos])];
+    ajustes.guardar("no_llegaron", JSON.stringify(noLlegaron));
+  }
+  noLlegaron = noLlegaron.filter(t => !enServidor.has(normalizar(t)));
   const espera = servidor.filter(t => t.estado === "espera").map(t => ({ tema: t.tema, pedido: t.pedido }))
     .concat(enviados.map(e => ({ tema: e.tema, local: true })));
   const libres = Math.max(0, L - usados);
@@ -716,6 +730,17 @@ function cola() {
   const activos = servidor.filter(t => t.estado === "activo");
   const libresTrasCola = Math.max(0, libres - espera.length);
   return { L, usados, libres, libresTrasCola, activos, espera, dia, hoy };
+}
+
+function botonEnvio(temas, accion) {
+  const url = urlPedido(temas), datos = escapar(JSON.stringify(temas));
+  const txt = accion === "reenviar" ? `🔁 Volver a enviar ${temas.length > 1 ? temas.length + " temas" : "tema"}` : "📤 Enviar";
+  if (!url) return "";
+  if (ajustes.leer("gh_token"))
+    return `<button class="boton" id="enviarDirecto" data-temas="${datos}">${txt}</button>`;
+  return `<a class="boton" style="display:block;text-align:center;text-decoration:none" id="enviarGH" href="${url}" target="_blank" rel="noopener" data-temas="${datos}">${txt}</a>
+    <p class="nota" style="margin-top:8px">Se abrirá GitHub: revisa que el título diga «buscar: …» y toca el botón verde <b>Create</b> hasta abajo.
+    Para no tener que abrir GitHub, configura tu llave en 👤 Cuenta.</p>`;
 }
 
 function guardarEnviados() { ajustes.guardar("enviados", JSON.stringify(enviados)); }
@@ -740,7 +765,7 @@ function planExhaustivo(temas) {
     : url && tieneToken ? `<button class="enviar boton" id="enviarDirecto" data-temas="${datosTemas}" style="width:100%;border:0">📤 Enviar ${nuevos.length > 1 ? nuevos.length + " temas" : "tema"} a la búsqueda exhaustiva</button>
        <div class="nota">Se envía directo, sin salir de la app. GitHub empieza en unos minutos y luego sigue ${proximaBusquedaGH()}, 3 veces al día.</div>`
     : url ? `<a class="enviar" id="enviarGH" href="${url}" target="_blank" rel="noopener" data-temas="${escapar(JSON.stringify(nuevos))}">📤 Enviar ${nuevos.length > 1 ? nuevos.length + " temas" : "tema"} a la búsqueda exhaustiva</a>
-       <div class="nota">Se abrirá GitHub: toca <b>Create</b> para confirmar.<br>💡 Para enviarlo <b>sin abrir GitHub ni poner tu clave</b>, configura tu llave en <b>👤 Cuenta</b> (una sola vez).</div>`
+       <div class="nota">Se abrirá GitHub: <b>baja y toca el botón verde «Create»</b>; si no lo tocas, el pedido no llega.<br>💡 Para enviarlo <b>sin abrir GitHub ni poner tu clave</b>, configura tu llave en <b>👤 Cuenta</b> (una sola vez).</div>`
     : `<div class="nota">Abre la app desde tu dirección de GitHub (…github.io) para poder enviar la búsqueda exhaustiva.</div>`;
   return `<div class="plan"><h3>🌊 Búsqueda exhaustiva</h3>${alerta}
     <div>Cupo de hoy: <b>${Math.min(c.usados + c.espera.filter(t => t.inicio === c.hoy).length, c.L)} de ${c.L}</b> usados.</div>
@@ -765,8 +790,12 @@ function pintarMis() {
       <p style="margin:6px 0 0">${proximo}</p>
       ${estadoGH ? `<p class="nota" style="margin:6px 0 0;font-size:12px">Datos de GitHub actualizados: ${escapar(estadoGH.actualizado)}</p>` : ""}
     </div>
+    ${noLlegaron.length ? `<div class="panel" style="border:1.5px solid var(--rojo)"><h2>⚠️ No llegaron a GitHub (${noLlegaron.length})</h2>
+        <p>Estos temas no se confirmaron en GitHub (seguramente faltó tocar <b>Create</b>). Vuelve a enviarlos:</p>
+        ${noLlegaron.map(t => `<div class="tema"><div class="nom"><b>${escapar(t)}</b><span>sin enviar</span></div></div>`).join("")}
+        ${botonEnvio(noLlegaron, "reenviar")}</div>` : ""}
     ${c.espera.length ? `<div class="panel"><h2>🕒 En espera (${c.espera.length})</h2>${c.espera.map(t =>
-        item(t.tema, (t.local ? "📤 Enviada desde este celular · " : "") + "empieza " + fechaBonita(t.inicio))).join("")}</div>` : ""}
+        item(t.tema, (t.local ? "📤 Esperando que GitHub confirme · " : "") + "empieza " + fechaBonita(t.inicio))).join("")}</div>` : ""}
     ${c.activos.length ? `<div class="panel"><h2>🟢 Activas (${c.activos.length})</h2>${c.activos.slice().reverse().map(t =>
         item(t.tema, `${conteo(t.tema).toLocaleString("es")} canales · desde ${escapar((t.activado || "").slice(0, 10))}`)).join("")}</div>` : ""}
     ${!c.espera.length && !c.activos.length ? `<div class="panel"><p>Aún no tienes búsquedas exhaustivas.<br>
@@ -1039,6 +1068,8 @@ document.addEventListener("click", e => {
     render();
     enviarDirecto(temas).then(() => {
       for (const t of temas) if (!enviados.some(x => normalizar(x.tema) === normalizar(t))) enviados.push({ tema: t, fecha: Date.now() });
+      noLlegaron = noLlegaron.filter(t => !temas.some(x => normalizar(x) === normalizar(t)));
+      ajustes.guardar("no_llegaron", JSON.stringify(noLlegaron));
       guardarEnviados();
       estado.plan = planExhaustivo(temas).replace("<h3>🌊 Búsqueda exhaustiva</h3>",
         "<h3>🌊 Búsqueda exhaustiva</h3><div style='color:#2e9b57;font-weight:600;margin-bottom:6px'>✅ ¡Enviado! GitHub empezará a buscar en unos minutos. Puedes ver el avance en 🌊 Mis búsquedas.</div>");
@@ -1048,6 +1079,10 @@ document.addEventListener("click", e => {
       const m = ERRORES_ENVIO[err.message] || "No se pudo enviar. Revisa tu conexión e inténtalo otra vez.";
       estado.plan = conMensaje(`<div class="error" style="margin:0 0 6px">❌ ${escapar(m)}</div>`);
       render();
+      if (estado.vista === "mis") setTimeout(() => {
+        const btn = $("#mis #enviarDirecto");
+        if (btn) btn.insertAdjacentHTML("afterend", `<div class="error">❌ ${escapar(m)}</div>`);
+      }, 50);
     });
     return;
   }
@@ -1056,6 +1091,8 @@ document.addEventListener("click", e => {
   if (env) {
     let temas = []; try { temas = JSON.parse(env.dataset.temas); } catch (_) {}
     for (const t of temas) if (!enviados.some(x => normalizar(x.tema) === normalizar(t))) enviados.push({ tema: t, fecha: Date.now() });
+    noLlegaron = noLlegaron.filter(t => !temas.some(x => normalizar(x) === normalizar(t)));
+    ajustes.guardar("no_llegaron", JSON.stringify(noLlegaron));
     guardarEnviados();
     setTimeout(() => { estado.plan = planExhaustivo(temas); render(); }, 300);
     return;   // deja que el enlace abra GitHub
