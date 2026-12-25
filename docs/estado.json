@@ -1,5 +1,5 @@
 {
- "actualizado": "2026-12-24 15:46",
+ "actualizado": "2026-12-24 18:08",
  "hoy": "2026-12-24",
  "limite": 3,
  "usados_hoy": 3,
@@ -28,6 +28,13 @@
    "estado": "activo",
    "pedido": "2026-12-24 13:47",
    "activado": "2026-12-24 13:47"
+  },
+  {
+   "tema": "esme_epaul",
+   "estado": "espera",
+   "pedido": "2026-12-24 18:08",
+   "activado": null,
+   "inicio": "2026-12-25"
   }
  ]
 }
