@@ -1,5 +1,5 @@
 {
- "actualizado": "2026-12-25 04:04",
+ "actualizado": "2026-12-25 04:15",
  "hoy": "2026-12-25",
  "limite": 3,
  "usados_hoy": 2,
@@ -33,13 +33,13 @@
    "tema": "esme_epaul",
    "estado": "activo",
    "pedido": "2026-12-24 18:08",
-   "activado": "2026-12-25 03:53"
+   "activado": "2026-12-25 04:04"
   },
   {
-   "tema": "#issavegas",
+   "tema": "Magui ansuz",
    "estado": "activo",
-   "pedido": "2026-12-25 03:53",
-   "activado": "2026-12-25 03:53"
+   "pedido": "2026-12-25 04:04",
+   "activado": "2026-12-25 04:04"
   }
  ]
 }
