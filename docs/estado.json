@@ -1,8 +1,8 @@
 {
- "actualizado": "2026-12-25 15:43",
+ "actualizado": "2026-12-25 20:50",
  "hoy": "2026-12-25",
  "limite": 3,
- "usados_hoy": 2,
+ "usados_hoy": 3,
  "proxima_busqueda": "2026-12-26 03:17",
  "temas": [
   {
@@ -40,6 +40,12 @@
    "estado": "activo",
    "pedido": "2026-12-25 04:04",
    "activado": "2026-12-25 04:04"
+  },
+  {
+   "tema": "#issavegas",
+   "estado": "activo",
+   "pedido": "2026-12-25 20:43",
+   "activado": "2026-12-25 20:43"
   }
  ]
 }
