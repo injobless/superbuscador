@@ -1,8 +1,8 @@
 {
- "actualizado": "2026-12-28 04:10",
+ "actualizado": "2026-12-28 07:19",
  "hoy": "2026-12-28",
  "limite": 3,
- "usados_hoy": 0,
+ "usados_hoy": 1,
  "proxima_busqueda": "2026-12-28 09:17",
  "temas": [
   {
@@ -46,6 +46,12 @@
    "estado": "activo",
    "pedido": "2026-12-25 20:43",
    "activado": "2026-12-25 20:43"
+  },
+  {
+   "tema": "Tradingbot",
+   "estado": "activo",
+   "pedido": "2026-12-28 07:08",
+   "activado": "2026-12-28 07:08"
   }
  ]
 }
