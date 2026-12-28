@@ -1,5 +1,5 @@
 {
- "actualizado": "2026-12-28 07:19",
+ "actualizado": "2026-12-28 07:25",
  "hoy": "2026-12-28",
  "limite": 3,
  "usados_hoy": 1,
@@ -48,10 +48,10 @@
    "activado": "2026-12-25 20:43"
   },
   {
-   "tema": "Tradingbot",
+   "tema": "Cipherb",
    "estado": "activo",
-   "pedido": "2026-12-28 07:08",
-   "activado": "2026-12-28 07:08"
+   "pedido": "2026-12-28 07:20",
+   "activado": "2026-12-28 07:20"
   }
  ]
 }
