@@ -1,8 +1,8 @@
 {
- "actualizado": "2026-12-28 21:04",
+ "actualizado": "2026-12-28 21:21",
  "hoy": "2026-12-28",
  "limite": 3,
- "usados_hoy": 2,
+ "usados_hoy": 3,
  "proxima_busqueda": "2026-12-29 03:17",
  "temas": [
   {
@@ -54,10 +54,16 @@
    "activado": "2026-12-28 07:20"
   },
   {
+   "tema": "#issa vegas",
+   "estado": "activo",
+   "pedido": "2026-12-28 21:05",
+   "activado": "2026-12-28 21:05"
+  },
+  {
    "tema": "Tradingbot",
    "estado": "activo",
-   "pedido": "2026-12-28 20:53",
-   "activado": "2026-12-28 20:53"
+   "pedido": "2026-12-28 21:05",
+   "activado": "2026-12-28 21:05"
   }
  ]
 }
